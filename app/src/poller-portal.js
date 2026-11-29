@@ -68,6 +68,9 @@ const estado = {
   autoConfirmar: AUTO_PADRAO,
   atualizadoEm: null,
   avisoSessaoEm: null, // dia (AAAA-MM-DD) do último aviso de sessão perto do fim
+  // gympassId → ISO da 1ª vez que o portal não validou. Evita repetir o mesmo
+  // aviso a cada ciclo enquanto o check-in continua na fila.
+  avisadosNaoValidados: {},
   ultimoCiclo: null,   // relatório do último ciclo (memória, não persistido)
 };
 
@@ -77,6 +80,9 @@ const estado = {
     if (typeof bruto.autoConfirmar === 'boolean') estado.autoConfirmar = bruto.autoConfirmar;
     estado.atualizadoEm = bruto.atualizadoEm || null;
     estado.avisoSessaoEm = bruto.avisoSessaoEm || null;
+    if (bruto.avisadosNaoValidados && typeof bruto.avisadosNaoValidados === 'object') {
+      estado.avisadosNaoValidados = bruto.avisadosNaoValidados;
+    }
     log(`estado lido do disco: auto-confirmar=${estado.autoConfirmar}`);
   } catch (e) {
     log(`sem estado no disco; usando o padrão do ambiente: auto-confirmar=${AUTO_PADRAO}`);
@@ -90,6 +96,7 @@ function gravarEstado() {
       autoConfirmar: estado.autoConfirmar,
       atualizadoEm: estado.atualizadoEm,
       avisoSessaoEm: estado.avisoSessaoEm,
+      avisadosNaoValidados: estado.avisadosNaoValidados,
     }, null, 2));
   } catch (e) {
     log('não consegui gravar o estado no volume:', e.message);
@@ -414,6 +421,15 @@ function horaCurta(iso) {
 }
 
 /** Uma linha por aluno: nome, hora do check-in e hora da confirmação. */
+/** Esquece avisos de "não validou" com mais de 3 dias (o check-in já expirou). */
+function limparAvisadosAntigos() {
+  const limite = Date.now() - 3 * 86400000;
+  for (const [id, quando] of Object.entries(estado.avisadosNaoValidados)) {
+    const t = new Date(quando).getTime();
+    if (!Number.isFinite(t) || t < limite) delete estado.avisadosNaoValidados[id];
+  }
+}
+
 function linhaDoAluno(c) {
   return `• ${rotulo(c)} — check-in ${horaCurta(c.criadoEm)} — confirmado ${horaCurta(c.confirmadoEm)}`;
 }
@@ -541,8 +557,11 @@ async function rodarUmaVez(opcoes = {}) {
           nome: c.nome,
           produto: c.produto,
           criadoEm: c.criadoEm,
+          expiraEm: c.expiraEm,
           primeiraVez: c.primeiraVez,
           confirmadoEm: new Date().toISOString(),
+          status: r.status,
+          resposta: r.resposta,
         });
       }
       else rel.falhas.push({ gympassId: c.gympassId, nome: c.nome, motivo: r.motivo });
@@ -574,7 +593,11 @@ async function rodarUmaVez(opcoes = {}) {
       const idsValidados = new Set(validados.map((v) => String(v.gympassId)));
       for (const c of rel.confirmados) {
         if (idsValidados.has(String(c.gympassId))) rel.conferidosNoPortal.push(c);
-        else rel.naoConferidos.push(c);
+        else {
+          rel.naoConferidos.push(c);
+          log('confirmar', c.gympassId, `portal NÃO validou — HTTP ${c.status}, `
+            + `check-in ${c.criadoEm || '?'}, expira ${c.expiraEm || '?'}, resposta: ${c.resposta || '(vazia)'}`);
+        }
       }
     }
 
@@ -588,8 +611,15 @@ async function rodarUmaVez(opcoes = {}) {
     //   confirmar e o portal não mostra o check-in como validado. É a
     //   diferença entre "mandei confirmar" e "o Wellhub registrou" — e o que
     //   você deixa de receber é dinheiro.
-    if (querAvisar && rel.naoConferidos.length) {
-      const n = rel.naoConferidos.length;
+    // Um aviso por check-in: o mesmo pendente volta a cada ciclo até expirar,
+    // e repetir o aviso de 15 em 15 minutos só enche o grupo.
+    const jaAvisados = estado.avisadosNaoValidados;
+    const novosNaoConferidos = rel.naoConferidos.filter((c) => !jaAvisados[String(c.gympassId)]);
+    if (querAvisar && novosNaoConferidos.length) {
+      for (const c of novosNaoConferidos) jaAvisados[String(c.gympassId)] = c.confirmadoEm;
+      limparAvisadosAntigos();
+      gravarEstado();
+      const n = novosNaoConferidos.length;
       await avisar(
         `⚠️ Wellhub: ${n} check-in(s) confirmado(s) que o portal não validou`,
         [
@@ -597,7 +627,7 @@ async function rodarUmaVez(opcoes = {}) {
             ? 'Mandei confirmar, mas o portal ainda não mostra como validado:'
             : `Mandei confirmar ${n} check-ins, mas o portal ainda não mostra como validados:`,
           '',
-          rel.naoConferidos.map(linhaDoAluno).join('\n'),
+          novosNaoConferidos.map(linhaDoAluno).join('\n'),
           '',
           'Confira em https://partners.gympass.com/validation/' + portal.SLUG,
         ].join('\n')

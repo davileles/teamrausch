@@ -328,7 +328,10 @@ async function confirmar(checkin) {
       throw erro;
     }
     const ok = status >= 200 && status < 300;
-    if (ok) return { ok, status, motivo: i ? `Confirmado (na tentativa ${i + 1}).` : 'Confirmado.', tentativas: i + 1 };
+    // A resposta vai junto: o Wellhub já devolveu 2xx sem validar (check-in do
+    // dia anterior confirmado depois da meia-noite), e sem o corpo não há como
+    // saber o que ele disse.
+    if (ok) return { ok, status, motivo: i ? `Confirmado (na tentativa ${i + 1}).` : 'Confirmado.', tentativas: i + 1, resposta: String(texto || '').trim().slice(0, 300) };
 
     if ([502, 503, 504].includes(status)) {
       ultimo = { ok: false, status, transitorio: true, motivo: `Wellhub instável (HTTP ${status})` };
