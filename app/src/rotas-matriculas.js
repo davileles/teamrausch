@@ -27,6 +27,7 @@ const mensagens = require('./mensagens-store');
 const poller = require('./poller-portal');
 const gatilhos = require('./gatilhos-mensagens');
 const retencao = require('./retencao');
+const historicoWellhub = require('./historico-wellhub');
 
 module.exports = function criarRotas({ exigirLogin, exigirAdmin }) {
   const rotas = express.Router();
@@ -287,6 +288,15 @@ module.exports = function criarRotas({ exigirLogin, exigirAdmin }) {
       // precisa ser precificado pelo que marcou em agosto.
       produtos: checkins.produtoPorMatricula(),
     }));
+  });
+
+  /**
+   * Check-ins Wellhub mês a mês, por aluno: quem fica devendo sempre e quem
+   * deve de forma pontual. `?meses=N` (1–13, padrão 6) conta para trás a
+   * partir do mês corrente. Leitura pura — ver `historico-wellhub.js`.
+   */
+  rotas.get('/frequencia/historico', (req, res) => {
+    res.json(historicoWellhub.montar({ meses: req.query.meses }));
   });
 
   /** Pré-visualiza o aviso diário; ?enviar=1 dispara na hora. */

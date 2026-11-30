@@ -641,6 +641,30 @@
   .freq-cartao.critico b{color:var(--vermelho)}
   .freq-cartao.atrasado b{color:var(--amarelo)}
   .freq-cartao.em-dia b{color:var(--liberado)}
+  /* ---- Mês a mês: uma célula por mês, cor pelo que o aluno entregou ---- */
+  .hist-rolagem{overflow-x:auto;margin-top:10px}
+  /* Dentro da rolagem horizontal o sticky do cabeçalho prende no contêiner e
+     cobre a primeira linha: aqui o título fica parado. */
+  .hist-tabela th{position:static;top:auto}
+  .hist-tabela td.mes,.hist-tabela th.mes{text-align:center;white-space:nowrap;
+    font-variant-numeric:tabular-nums;min-width:58px}
+  .hist-tabela td.mes span{display:inline-block;min-width:46px;padding:3px 6px;
+    font:600 12px 'Work Sans',sans-serif;border:1px solid var(--linha-2)}
+  .hist-tabela td.mes.cumpriu span{color:var(--liberado);border-color:var(--liberado)}
+  .hist-tabela td.mes.quase span{color:var(--amarelo);border-color:var(--amarelo)}
+  .hist-tabela td.mes.deveu span{color:#fff;background:var(--vermelho);border-color:var(--vermelho)}
+  .hist-tabela td.mes.andamento span{border-style:dashed;color:var(--texto)}
+  .hist-tabela td.mes.saiu span,.hist-tabela td.mes.vazio{color:var(--fraco)}
+  .hist-tabela td.mes small{display:block;font:500 10px 'Work Sans',sans-serif;color:var(--fraco);margin-top:2px}
+  .hist-tabela tr[data-mat]{cursor:pointer}
+  .hist-legenda{display:flex;gap:12px;flex-wrap:wrap;margin:8px 0 0;
+    font:500 12px 'Work Sans',sans-serif;color:var(--fraco)}
+  .hist-legenda i{display:inline-block;width:11px;height:11px;margin-right:5px;vertical-align:-1px;
+    border:1px solid var(--linha-2)}
+  .hist-legenda i.cumpriu{border-color:var(--liberado)}
+  .hist-legenda i.quase{border-color:var(--amarelo)}
+  .hist-legenda i.deveu{background:var(--vermelho);border-color:var(--vermelho)}
+  .hist-legenda i.andamento{border-style:dashed}
   /* Linha de pendência (pessoa sem aluno, ficha sem conta): faixa amarela na
      primeira célula, mesma gramática da tabela de frequência. */
   .freq-tabela tr.orfao td:first-child,
@@ -1282,7 +1306,7 @@ const ABAS_ADMIN  = ['dia','matriculas','mensagens','config'];
  * empilhar cada troca no histórico faria o botão voltar do celular percorrer
  * as abas uma a uma antes de sair do app.
  * ------------------------------------------------------------------------- */
-const SUBS = { matriculas: ['alunos','grade','lotacao','freq','mes','retencao'],
+const SUBS = { matriculas: ['alunos','grade','lotacao','freq','mes','historico','retencao'],
                config: ['negocio','tecnica'] };
 
 function lerRota(){
@@ -2169,7 +2193,8 @@ function matEstadoInicial(){
   return { sub:'alunos', busca:'', situacao:'ativos', vinculo:'', revisar:false,
     experimental:false, acesso:'', data:null, aberta:null, freqDias:7, freqSo:'devendo',
     focarFicha:false, mesRef:null,
-    ret:'vagas', retDias:28, retSo:'atencao', retVin:'', expDias:0, freqOcultos:false };
+    ret:'vagas', retDias:28, retSo:'atencao', retVin:'', expDias:0, freqOcultos:false,
+    histMeses:6, histSo:'devendo' };
 }
 let matEstado = matEstadoInicial();
 /* Fora da função de propósito: `carregarMatriculas` roda de novo a cada
@@ -2785,6 +2810,7 @@ async function carregarMatriculas(){
         <button data-sub="lotacao" aria-selected="${matEstado.sub==='lotacao'}">Lotação da semana</button>
         <button data-sub="freq" aria-selected="${matEstado.sub==='freq'}">Frequência</button>
         <button data-sub="mes" aria-selected="${matEstado.sub==='mes'}">Indicadores</button>
+        <button data-sub="historico" aria-selected="${matEstado.sub==='historico'}">Mês a mês</button>
         <button data-sub="retencao" aria-selected="${matEstado.sub==='retencao'}">Retenção</button>
       </div>
       <div data-painel="alunos" ${matEstado.sub==='alunos'?'':'hidden'}>
@@ -2856,6 +2882,9 @@ async function carregarMatriculas(){
       </div>
       <div data-painel="mes" ${matEstado.sub==='mes'?'':'hidden'}>
         <div id="mat-mes"><div class="vazio">Carregando…</div></div>
+      </div>
+      <div data-painel="historico" ${matEstado.sub==='historico'?'':'hidden'}>
+        <div id="mat-historico"><div class="vazio">Carregando…</div></div>
       </div>
       <div data-painel="retencao" ${matEstado.sub==='retencao'?'':'hidden'}>
         <div id="mat-retencao"><div class="vazio">Carregando…</div></div>
@@ -2958,6 +2987,7 @@ async function carregarMatriculas(){
     if (matEstado.sub === 'lotacao') await carregarLotacao();
     if (matEstado.sub === 'freq') await carregarFrequencia();
     if (matEstado.sub === 'mes') await carregarMes();
+    if (matEstado.sub === 'historico') await carregarHistoricoWellhub();
     if (matEstado.sub === 'retencao') await carregarRetencao();
   }catch(e){ alvo.innerHTML = `<div class="vazio">${esc(e.message)}</div>`; }
 }
@@ -4688,6 +4718,103 @@ async function carregarLotacao(){
       const td = alvo.querySelector(`.lot-tabela td[data-dia="${d0}"][data-hora="${h0}"]`);
       if (td) td.click();
     }
+  }catch(e){ alvo.innerHTML = `<div class="vazio">${esc(e.message)}</div>`; }
+}
+
+/* ---------------------------- mês a mês ---------------------------------- */
+
+/**
+ * Check-ins Wellhub mês a mês, por aluno: separa quem fica devendo o
+ * combinado mês após mês de quem teve um mês ruim. Faltar 1 check-in não
+ * conta como devendo (só 2+, ou 1 numa meta pequena). O mês corrente aparece
+ * tracejado e não entra na conta — ainda pode virar.
+ */
+async function carregarHistoricoWellhub(){
+  const alvo = document.getElementById('mat-historico');
+  if (!alvo) return;
+  const chip = (attr, valor, rotulo, atual) =>
+    `<button class="chip${String(atual)===String(valor)?' sel':''}" data-${attr}="${valor}">${rotulo}</button>`;
+  const curto = mes => {
+    const [a,m] = String(mes).split('-').map(Number);
+    return `${MES_NOME[m-1].slice(0,3)}/${String(a).slice(2)}`;
+  };
+  const rotuloPerfil = { recorrente:'deve sempre', pontual:'deveu pontualmente',
+    cumpre:'cumpre o combinado', novo:'ainda sem mês fechado' };
+  const classeLinha = { recorrente:'critico', pontual:'atrasado', cumpre:'em-dia', novo:'' };
+
+  try{
+    const r = await api('/matriculas/frequencia/historico?meses='+matEstado.histMeses);
+    const t = r.resumo;
+    const lista = r.alunos.filter(a=>
+      matEstado.histSo === 'todos' ? true
+        : matEstado.histSo === 'recorrente' ? a.perfil === 'recorrente'
+          : (a.perfil === 'recorrente' || a.perfil === 'pontual'));
+
+    const celula = (a, mes)=>{
+      const x = a.meses[mes];
+      if (!x) return '<td class="mes vazio">—</td>';
+      const dica = [
+        `${x.feito} de ${x.meta} check-ins do pacote`,
+        x.excedente ? `+${x.excedente} além do combinado` : '',
+        x.proporcional && x.desde ? `meta proporcional desde ${dataCurta(x.desde)}` : '',
+        x.conta ? `conta compartilhada (${x.conta})` : '',
+        x.cor === 'saiu' ? 'inativado neste mês' : '',
+        x.cor === 'andamento' ? `mês em andamento: pelo ritmo, devia ter ${x.devido} até hoje` : '',
+      ].filter(Boolean).join(' · ');
+      const nota = x.cor === 'saiu' ? 'saiu'
+        : x.cor === 'andamento' ? (x.atrasoNoRitmo ? `${x.atrasoNoRitmo} atrás` : 'no ritmo')
+          : x.proporcional ? 'proporc.' : '';
+      return `<td class="mes ${x.cor}" title="${esc(dica)}"><span>${x.feito}/${x.meta}</span>${
+        nota ? `<small>${nota}</small>` : ''}</td>`;
+    };
+
+    alvo.innerHTML = `
+      <div class="ret-barra">
+        <div class="grupo-filtro"><span>Período</span>
+          ${[[3,'3 meses'],[6,'6 meses'],[12,'12 meses']].map(([v,l])=>chip('hmeses',v,l,matEstado.histMeses)).join('')}</div>
+        <div class="grupo-filtro"><span>Mostrar</span>
+          ${chip('hso','recorrente','Devem sempre',matEstado.histSo)}${chip('hso','devendo','Já ficaram devendo',matEstado.histSo)}${chip('hso','todos','Todos',matEstado.histSo)}</div>
+      </div>
+      <p class="ajuda">Check-ins do <b>Wellhub</b> de cada aluno contra a meta do combinado (grade do mês,
+        teto de 12), mês a mês, com as mesmas regras do fechamento da aba Frequência. Faltar <b>1</b> check-in
+        não conta como devendo; <b>2 ou mais</b> (ou 1 numa meta de 4) conta. <b>Deve sempre</b>: ficou
+        devendo em 2+ meses, em 2 dos 3 últimos ou em metade dos meses. O mês em andamento aparece
+        tracejado e fica fora da conta. Mês de entrada é proporcional; o mês em que o aluno foi inativado não conta.</p>
+      <div class="freq-cartoes">
+        ${cartaoFreq(t.recorrentes, 'devem sempre', t.recorrentes?'critico':'')}
+        ${cartaoFreq(t.pontuais, 'deveram pontualmente', t.pontuais?'atrasado':'')}
+        ${cartaoFreq(t.cumprem, 'cumprem', 'em-dia')}
+        ${t.novos ? cartaoFreq(t.novos, 'sem mês fechado') : ''}
+      </div>
+      <div class="hist-legenda">
+        <span><i class="cumpriu"></i>cumpriu</span><span><i class="quase"></i>faltou 1</span>
+        <span><i class="deveu"></i>ficou devendo</span><span><i class="andamento"></i>mês em andamento</span>
+      </div>
+      <p class="ajuda" style="margin-top:10px">${lista.length} ${lista.length===1?'aluno':'alunos'} nesta lista</p>
+      ${lista.length ? `<div class="hist-rolagem"><table class="freq-tabela hist-tabela">
+        <thead><tr><th>Aluno</th>${r.meses.map(m=>`<th class="mes">${curto(m)}</th>`).join('')}
+          <th class="num">Meses devendo</th><th class="num">Cumprimento</th></tr></thead>
+        <tbody>${lista.map(a=>`
+          <tr class="${classeLinha[a.perfil]||''}"${a.ativo?` data-mat="${esc(a.id)}" title="Abrir ficha de ${esc(a.nome)}"`:''}>
+            <td class="nome">${esc(a.nome)}<small class="fraco" style="display:block;font:500 11px 'Work Sans',sans-serif;text-transform:none;letter-spacing:0">${
+              rotuloPerfil[a.perfil]||''} · ${a.porSemana}x/sem${a.ativo?'':' · inativo'}</small></td>
+            ${r.meses.map(m=>celula(a,m)).join('')}
+            <td class="num falta">${a.mesesFechados===0?'—':`${a.mesesDevendo} de ${a.mesesFechados}`}</td>
+            <td class="num">${a.cumprimento==null?'—':a.cumprimento+'%'}${
+              a.checkinsFaltaram?`<small class="fraco" style="display:block">${a.checkinsFaltaram} faltaram</small>`:''}</td>
+          </tr>`).join('')}</tbody></table></div>`
+      : '<div class="vazio">Ninguém nesta lista no período.</div>'}`;
+
+    alvo.querySelectorAll('button[data-hmeses],button[data-hso]').forEach(b=>{
+      b.addEventListener('click', ()=>{
+        if (b.dataset.hmeses !== undefined) matEstado.histMeses = Number(b.dataset.hmeses);
+        if (b.dataset.hso !== undefined) matEstado.histSo = b.dataset.hso;
+        carregarHistoricoWellhub();
+      });
+    });
+    alvo.querySelectorAll('tr[data-mat]').forEach(tr=>{
+      tr.addEventListener('click', ()=> abrirFichaDe(tr.dataset.mat));
+    });
   }catch(e){ alvo.innerHTML = `<div class="vazio">${esc(e.message)}</div>`; }
 }
 
