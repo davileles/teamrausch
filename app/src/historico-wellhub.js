@@ -78,10 +78,18 @@ function deveuNoMes(r) {
  *   quase     — faltou 1 check-in, sem peso (não conta como devendo);
  *   deveu     — ficou devendo de verdade (`deveuNoMes`);
  *   saiu      — inativado no mês: não se julga;
- *   andamento — mês corrente, ainda aberto: mostra o ritmo, não conta.
+ *   andamento — mês corrente, ainda aberto: mostra o ritmo, não conta —
+ *               salvo quando já não fecha (vira `deveu` antecipado).
  */
 function corDoMes(r, emAndamento) {
   if (r.saiuNoMes) return 'saiu';
+  // MÊS CORRENTE QUE JÁ NÃO FECHA É DÍVIDA, NÃO "ANDAMENTO"
+  //   Faltam 5 check-ins e sobra 1 dia: não há o que esperar. O mês entra na
+  //   conta já agora (`antecipado`), em vez de só no dia 1º.
+  if (emAndamento && r.risco === 'impossivel' && deveuNoMes(r)) {
+    r.antecipado = true;
+    return 'deveu';
+  }
   if (emAndamento) return 'andamento';
   if (r.faltou <= 0) return 'cumpriu';
   return deveuNoMes(r) ? 'deveu' : 'quase';
@@ -190,8 +198,9 @@ function montar({ meses = MESES_PADRAO, hoje } = {}) {
     }
   }
 
-  // RESUMO DO ALUNO: só meses fechados entram na conta. O mês corrente ainda
-  // pode virar, e o da saída não diz nada sobre o combinado.
+  // RESUMO DO ALUNO: só meses fechados entram na conta — mais o mês corrente
+  // que já não tem como fechar. O corrente que ainda pode virar fica fora, e o
+  // da saída não diz nada sobre o combinado.
   const alunos = [...porAluno.values()].map((al) => {
     const fechados = Object.entries(al.meses)
       .filter(([, r]) => r.cor !== 'andamento' && r.cor !== 'saiu');

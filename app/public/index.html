@@ -4760,8 +4760,10 @@ async function carregarHistoricoWellhub(){
         x.conta ? `conta compartilhada (${x.conta})` : '',
         x.cor === 'saiu' ? 'inativado neste mês' : '',
         x.cor === 'andamento' ? `mês em andamento: pelo ritmo, devia ter ${x.devido} até hoje` : '',
+        x.antecipado ? `mês em andamento, mas faltam ${x.faltou} e não dá mais tempo: já conta como devendo` : '',
       ].filter(Boolean).join(' · ');
-      const nota = x.cor === 'saiu' ? 'saiu'
+      const nota = x.antecipado ? 'não fecha'
+        : x.cor === 'saiu' ? 'saiu'
         : x.cor === 'andamento' ? (x.atrasoNoRitmo ? `${x.atrasoNoRitmo} atrás` : 'no ritmo')
           : x.proporcional ? 'proporc.' : '';
       return `<td class="mes ${x.cor}" title="${esc(dica)}"><span>${x.feito}/${x.meta}</span>${
@@ -4779,7 +4781,8 @@ async function carregarHistoricoWellhub(){
         teto de 12), mês a mês, com as mesmas regras do fechamento da aba Frequência. Faltar <b>1</b> check-in
         não conta como devendo; <b>2 ou mais</b> (ou 1 numa meta de 4) conta. <b>Deve sempre</b>: ficou
         devendo em 2+ meses, em 2 dos 3 últimos ou em metade dos meses. O mês em andamento aparece
-        tracejado e fica fora da conta. Mês de entrada é proporcional; o mês em que o aluno foi inativado não conta.</p>
+        tracejado e fica fora da conta — salvo quem já não consegue fechar a meta: esse já conta como
+        devendo ("não fecha"). Mês de entrada é proporcional; o mês em que o aluno foi inativado não conta.</p>
       <div class="freq-cartoes">
         ${cartaoFreq(t.recorrentes, 'devem sempre', t.recorrentes?'critico':'')}
         ${cartaoFreq(t.pontuais, 'deveram pontualmente', t.pontuais?'atrasado':'')}
