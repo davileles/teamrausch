@@ -661,6 +661,9 @@
   .hist-tabela td.mes.deveu span{color:#fff;background:var(--vermelho);border-color:var(--vermelho)}
   .hist-tabela td.mes.andamento span{border-style:dashed;color:var(--texto)}
   .hist-tabela td.mes.saiu span,.hist-tabela td.mes.vazio{color:var(--fraco)}
+  .hist-titulo{margin-top:22px}
+  .hist-rolagem-curta{max-height:none}
+  .hist-perdidos td.num small{display:block;font:500 11px 'Work Sans',sans-serif;color:var(--fraco);margin-top:2px}
   .hist-tabela td.mes small{display:block;font:500 10px 'Work Sans',sans-serif;color:var(--fraco);margin-top:2px}
   .hist-tabela tr[data-mat]{cursor:pointer}
   .hist-legenda{display:flex;gap:12px;flex-wrap:wrap;margin:8px 0 0;
@@ -4756,6 +4759,40 @@ async function carregarHistoricoWellhub(){
         : matEstado.histSo === 'recorrente' ? a.perfil === 'recorrente'
           : (a.perfil === 'recorrente' || a.perfil === 'pontual'));
 
+    // CHECK-INS PERDIDOS POR MÊS: o que faltou para cada aluno bater a meta,
+    // somado, e quanto disso é de quem deve sempre / deveu pontualmente.
+    const tabelaPerdidos = linhas=>{
+      if (!linhas || !linhas.length) return '';
+      const pct = (n, d)=> d ? Math.round(n*100/d)+'%' : '—';
+      const parte = (n, alunos, d)=> n
+        ? `${n}<small>${pct(n,d)} · ${alunos} ${alunos===1?'aluno':'alunos'}</small>` : '—';
+      const fechados = linhas.filter(l=>!l.aberto);
+      const soma = k => fechados.reduce((s,l)=>s+(typeof k==='function'?k(l):l[k]),0);
+      const media = n => fechados.length ? Math.round(n/fechados.length) : 0;
+      const perdF = soma('perdidos'), recF = soma(l=>l.porPerfil.recorrente);
+      return `
+        <h3 class="hist-titulo">Check-ins perdidos por mês</h3>
+        ${fechados.length ? `<p class="ajuda">Nos meses fechados, o estúdio deixou de receber em média
+          <b>${media(perdF)} check-ins por mês</b> — <b>${pct(recF, perdF)}</b> deles de quem deve sempre.</p>` : ''}
+        <div class="hist-rolagem hist-rolagem-curta"><table class="freq-tabela hist-tabela hist-perdidos">
+          <thead><tr><th>Mês</th><th class="num">Meta</th><th class="num">Feitos</th><th class="num">Perdidos</th>
+            <th class="num">De quem deve sempre</th><th class="num">De quem deveu pontualmente</th><th class="num">Dos demais</th></tr></thead>
+          <tbody>${linhas.map(l=>`
+            <tr>
+              <td class="nome">${curto(l.mes)}${l.aberto?'<small class="fraco" style="display:block;font:500 11px \'Work Sans\',sans-serif;text-transform:none;letter-spacing:0">em andamento</small>':''}</td>
+              <td class="num">${l.meta}</td>
+              <td class="num">${l.feito}<small>${pct(l.feito,l.meta)}</small></td>
+              <td class="num falta">${l.perdidos}${l.aberto&&l.emAberto?`<small>+${l.emAberto} ainda dá para fazer</small>`:''}</td>
+              <td class="num">${parte(l.porPerfil.recorrente, l.alunosPerdendo.recorrente, l.perdidos)}</td>
+              <td class="num">${parte(l.porPerfil.pontual, l.alunosPerdendo.pontual, l.perdidos)}</td>
+              <td class="num">${parte(l.porPerfil.outros, l.alunosPerdendo.outros, l.perdidos)}</td>
+            </tr>`).join('')}</tbody></table></div>
+        <p class="ajuda" style="margin-top:6px">Perdido = o que faltou para cada aluno bater a própria meta
+          (o "faltou 1" também entra). Quem passa da meta não cobre a falta de outro. No mês em andamento só
+          conta o que já não dá mais tempo de fazer.</p>
+        <h3 class="hist-titulo">Por aluno</h3>`;
+    };
+
     const celula = (a, mes)=>{
       const x = a.meses[mes];
       if (!x) return '<td class="mes vazio">—</td>';
@@ -4795,6 +4832,7 @@ async function carregarHistoricoWellhub(){
         ${cartaoFreq(t.cumprem, 'cumprem', 'em-dia')}
         ${t.novos ? cartaoFreq(t.novos, 'sem mês fechado') : ''}
       </div>
+      ${tabelaPerdidos(r.porMes)}
       <div class="hist-legenda">
         <span><i class="cumpriu"></i>cumpriu</span><span><i class="quase"></i>faltou 1</span>
         <span><i class="deveu"></i>ficou devendo</span><span><i class="andamento"></i>mês em andamento</span>

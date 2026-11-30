@@ -189,6 +189,7 @@ function montar({ meses = MESES_PADRAO, hoje } = {}) {
         ...extras.get(a.matriculaId),
       };
       if (emAndamento) {
+        r.diasRestantes = a.mes.diasRestantes;
         r.devido = a.mes.devido;
         r.atrasoNoRitmo = a.mes.atrasoNoRitmo;
         r.risco = a.mes.risco;
@@ -239,6 +240,42 @@ function montar({ meses = MESES_PADRAO, hoje } = {}) {
     String(a.nome).localeCompare(String(b.nome), 'pt-BR'));
 
   const conta = (p) => alunos.filter((a) => a.perfil === p).length;
+
+  // CHECK-INS PERDIDOS NO MÊS, E DE QUEM
+  //   Soma do que faltou para cada aluno bater a meta (inclusive o "faltou 1",
+  //   que não marca o aluno como devedor mas é check-in que o estúdio não
+  //   recebe), repartida pelo perfil do aluno: dos 50 perdidos, quantos são de
+  //   quem deve sempre. Excedente de um não cobre a falta de outro — o repasse
+  //   é por pessoa, com teto.
+  //   Mês corrente: `perdidos` é só o que já não volta (faltam mais check-ins
+  //   que dias corridos restantes); o resto aparece como `emAberto`.
+  //   Mês de saída ("saiu") fica fora: a meta cheia não vale para quem saiu.
+  const porMes = listaMeses.map((mes) => {
+    const linha = {
+      mes, aberto: mes === mesAtual, alunos: 0, meta: 0, feito: 0, perdidos: 0, emAberto: 0,
+      porPerfil: { recorrente: 0, pontual: 0, outros: 0 },
+      alunosPerdendo: { recorrente: 0, pontual: 0, outros: 0 },
+    };
+    for (const al of alunos) {
+      const x = al.meses[mes];
+      if (!x || x.cor === 'saiu') continue;
+      linha.alunos += 1;
+      linha.meta += x.meta;
+      linha.feito += x.feito;
+      let perdeu = x.faltou;
+      if (linha.aberto) {
+        perdeu = Math.max(x.faltou - (x.diasRestantes || 0), 0);
+        linha.emAberto += x.faltou - perdeu;
+      }
+      if (!perdeu) continue;
+      const grupo = al.perfil === 'recorrente' || al.perfil === 'pontual' ? al.perfil : 'outros';
+      linha.perdidos += perdeu;
+      linha.porPerfil[grupo] += perdeu;
+      linha.alunosPerdendo[grupo] += 1;
+    }
+    return linha;
+  }).filter((l) => l.alunos);
+
   return {
     hoje: dia,
     meses: listaMeses,
@@ -250,6 +287,7 @@ function montar({ meses = MESES_PADRAO, hoje } = {}) {
       cumprem: conta('cumpre'),
       novos: conta('novo'),
     },
+    porMes,
     alunos,
   };
 }
