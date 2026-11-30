@@ -642,10 +642,16 @@
   .freq-cartao.atrasado b{color:var(--amarelo)}
   .freq-cartao.em-dia b{color:var(--liberado)}
   /* ---- Mês a mês: uma célula por mês, cor pelo que o aluno entregou ---- */
-  .hist-rolagem{overflow-x:auto;margin-top:10px}
-  /* Dentro da rolagem horizontal o sticky do cabeçalho prende no contêiner e
-     cobre a primeira linha: aqui o título fica parado. */
-  .hist-tabela th{position:static;top:auto}
+  /* A tabela rola dentro da própria caixa, nos dois sentidos: com rolagem
+     horizontal o sticky prende no contêiner (e não na página), então a caixa
+     tem altura de tela e o título das colunas gruda no topo dela. A coluna do
+     aluno também fica parada ao rolar para o lado, no celular. */
+  .hist-rolagem{overflow:auto;margin-top:10px;
+    max-height:calc(100vh - var(--topo-fixo,58px) - 24px)}
+  .hist-tabela th{top:0}
+  .hist-tabela th:first-child,.hist-tabela td:first-child{position:sticky;left:0;z-index:20;
+    background:var(--preto)}
+  .hist-tabela th:first-child{z-index:40}
   .hist-tabela td.mes,.hist-tabela th.mes{text-align:center;white-space:nowrap;
     font-variant-numeric:tabular-nums;min-width:58px}
   .hist-tabela td.mes span{display:inline-block;min-width:46px;padding:3px 6px;
