@@ -171,6 +171,19 @@
   .slide.video .lado{max-width:52rem}
   .slide.video.deitado .lado{max-width:none;align-self:flex-start}
 
+  /* No Chromecast o vídeo é desenhado num plano de hardware ATRÁS da página
+     (a página abre um "buraco" onde fica o <video>). Ancestral com transform
+     animado (a deriva do #tela), opacidade em transição ou canto arredondado
+     faz o buraco não abrir: tela preta com som. Por isso, no Chromecast, o
+     vídeo vai numa camada fixa fora do #tela, sem nada disso, e a deriva
+     pausa enquanto ele toca. */
+  .camada-video{position:fixed;left:0;right:0;top:calc(var(--seguro-y) + var(--topo));
+    bottom:calc(3.4rem + var(--seguro-y));z-index:5;display:none}
+  .camada-video.ativa{display:block}
+  .camada-video .slide{opacity:1;transition:none;background:var(--preto)}
+  .camada-video .slide.video video{border-radius:0}
+  #tela.parado{animation:none;transform:none}
+
   /* ── sem nada para mostrar ──────────────────────────────────────────── */
   .vazio{align-items:center;text-align:center}
   .vazio img{height:15rem;width:auto;margin-bottom:2.8rem}
@@ -273,6 +286,20 @@
   }
 
   var palco = document.getElementById('palco');
+  var camada = null;
+  if (NO_CHROMECAST) {
+    camada = document.createElement('div');
+    camada.className = 'camada-video';
+    document.body.appendChild(camada);
+  }
+  function fecharCamada(){
+    if (!camada) return;
+    var v = camada.querySelector('video');
+    if (v) { try { v.pause(); v.removeAttribute('src'); v.load(); } catch (e) {} }
+    camada.innerHTML = '';
+    camada.classList.remove('ativa');
+    document.getElementById('tela').classList.remove('parado');
+  }
   var pontos = document.getElementById('pontos');
   var barra = document.getElementById('progresso');
   var feed = { slides: [], segundosPorSlide: 12 };
@@ -545,6 +572,7 @@
     indice = ((i % lista.length) + lista.length) % lista.length;
     var s = lista[indice];
     if (s.tipo === 'video') return mostrarVideo();
+    fecharCamada();
     var ms = duracao(s);
 
     try {
@@ -615,6 +643,8 @@
       if (deitado) novo.querySelector('.area').insertBefore(novo.querySelector('.lado'), novo.querySelector('video'));
       var v = novo.querySelector('video');
       v.addEventListener('ended', seguir);
+      v.addEventListener('playing', function(){
+        registrar('video-tocando', { id: info.id, w: v.videoWidth, h: v.videoHeight, mudo: v.muted }); });
       v.addEventListener('error', function(){ registrar('video-falhou', info.id); seguir(); });
       v.addEventListener('loadedmetadata', function(){
         if (isFinite(v.duration) && v.duration > 0) {
@@ -623,12 +653,24 @@
         }
       });
       v.src = info.url;
-      palco.appendChild(novo);
-      atual = novo;
-      void novo.offsetWidth;
-      novo.classList.add('ativo');
-      var antigos = palco.querySelectorAll('.slide:not(:last-child)');
-      for (var k = 0; k < antigos.length; k++) soltar(antigos[k]);
+      if (camada) {
+        // Chromecast: camada fixa, sem transição e sem deriva (ver CSS).
+        fecharCamada();
+        document.getElementById('tela').classList.add('parado');
+        novo.classList.add('ativo');
+        camada.appendChild(novo);
+        camada.classList.add('ativa');
+        atual = null;
+        var velhos = palco.querySelectorAll('.slide');
+        for (var j = 0; j < velhos.length; j++) soltar(velhos[j]);
+      } else {
+        palco.appendChild(novo);
+        atual = novo;
+        void novo.offsetWidth;
+        novo.classList.add('ativo');
+        var antigos = palco.querySelectorAll('.slide:not(:last-child)');
+        for (var k = 0; k < antigos.length; k++) soltar(antigos[k]);
+      }
       var lista = paginas;
       pontos.innerHTML = lista.length < 2 ? ''
         : (lista.length <= 12
