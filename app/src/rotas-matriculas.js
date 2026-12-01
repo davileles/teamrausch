@@ -282,6 +282,9 @@ module.exports = function criarRotas({ exigirLogin, exigirAdmin }) {
       // Limite folgado de propósito: um mês inteiro do estúdio cabe sobrando, e
       // cortar aqui apagaria dias do gráfico sem aviso nenhum.
       checkins: checkins.listar({ de, ate, limite: 20000 }),
+    // Base inteira: a entrada do aluno é o primeiro check-in de sempre (mesma
+    // regra do Mês a mês).
+    datasPorMatricula: checkins.mapaPorMatricula(),
       mes: de.slice(0, 7),
       precos: config.ler().financeiro || {},
       // Da base inteira, não só do mês: quem ainda não treinou em setembro

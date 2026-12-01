@@ -1000,6 +1000,67 @@ function gradeParaVolume(matricula, data, desde) {
  *   número vira cobrança. Aqui não: uma coluna de hoje que cresce ao longo do
  *   dia faria o gráfico mudar de forma a cada visita.
  */
+/**
+ * QUEM TEM PACOTE WELLHUB NUM MÊS, E COM QUE GRADE
+ *
+ * Fonte única para a aba Mês (`panoramaDoMes`) e para o Mês a mês
+ * (`historico-wellhub.js`). Antes cada uma escolhia sua população e as duas
+ * discordavam sobre o mesmo mês fechado: out/2026 dava −137 numa e 95 perdidos
+ * na outra. A diferença era toda daqui:
+ *   - a aba Mês usava a grade DE HOJE para meses passados — quem passou de 2x
+ *     para 3x em novembro aparecia devendo 12 em setembro;
+ *   - quem chegou no meio do mês sem `alunoDesde` era cobrado do mês cheio;
+ *   - inativo sem data de saída usava a última edição da ficha.
+ *
+ * Devolve, para cada ficha que vale no mês, uma CÓPIA como ela era naquele mês
+ * (`grade` = a vigente em `ate`, `ativo: true`, `alunoDesde` = entrada quando
+ * entrou no meio do mês) e `saiuNoMes` — o mês da saída aparece, mas não se
+ * cobra pacote de quem saiu no meio do caminho.
+ *
+ * `datasPorMatricula`: Map id → datas de check-in de TODA a base (não só do
+ * mês): a entrada é o primeiro check-in de sempre.
+ */
+function entradaDe(m, datas) {
+  // Não é a data da ficha: a importação de 24/08/2026 criou fichas de quem só
+  // começou depois. Sem check-in nenhum, aí sim vale a ficha.
+  if (datas.length) return datas[0];
+  const ficha = String(m.criadoEm || '').slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(ficha) ? ficha : null;
+}
+
+function fichasWellhubDoMes(matriculas, datasPorMatricula, { de, fim, ate }) {
+  const saida = [];
+  for (const m of matriculas) {
+    if (m.vinculo !== 'wellhub' || m.experimental) continue;
+    const datas = [...((datasPorMatricula && datasPorMatricula.get(m.id)) || [])].sort();
+    const desde = String(m.alunoDesde || '').slice(0, 10);
+    if (desde && desde > fim) continue;                 // ainda era experimental
+
+    const entrada = desde || entradaDe(m, datas);
+    if (entrada && entrada > fim) continue;             // ainda não existia
+
+    const inativo = !m.ativo;
+    const inativadoEm = String(m.inativadoEm || '').slice(0, 10);
+    if (inativo) {
+      if (inativadoEm && inativadoEm < de) continue;
+      // Inativo sem data de saída: vale até o último mês em que treinou.
+      if (!inativadoEm && (!datas.length || datas[datas.length - 1] < de)) continue;
+    }
+
+    const gradeDoMes = grade.gradeVigente(m, ate);
+    if (!gradeDoMes.length) continue;                   // sem combinado no mês
+
+    const copia = { ...m, ativo: true, grade: gradeDoMes };
+    delete copia.trocaDeGrade;
+    if (!desde && entrada && entrada > de && entrada <= fim) copia.alunoDesde = entrada;
+    saida.push({
+      copia,
+      saiuNoMes: Boolean(inativo && inativadoEm && inativadoEm >= de && inativadoEm <= fim),
+    });
+  }
+  return saida;
+}
+
 function panoramaDoMes({
   matriculas = [], excecoes = [], checkins = [], mes,
   // Configurações → Negócio. Ausente, cai nos padrões da tabela.
@@ -1007,6 +1068,9 @@ function panoramaDoMes({
   // matriculaId → produto do último check-in, de `checkins-store`. Serve só
   // para precificar o que ainda vai acontecer.
   produtos = new Map(),
+  // matriculaId → datas de check-in de toda a base. Sem ele, cai nos
+  // check-ins do mês (a entrada de quem já vinha antes fica no dia 1º).
+  datasPorMatricula = null,
 } = {}) {
   const tabela = tabelaDePrecos(precos);
   const hoje = hojeLocal();
@@ -1014,25 +1078,33 @@ function panoramaDoMes({
   const de = inicioDoMes(base);
   const fim = fimDoMes(base);
 
-  const porId = new Map(matriculas.map((m) => [m.id, m]));
+  const originais = new Map(matriculas.map((m) => [m.id, m]));
   // Só quem faz check-in e tem pacote: mensalista não passa pelo portal e
   // experimental ainda não combinou grade nenhuma.
   //
-  // INATIVO SÓ CONTA NOS MESES ANTERIORES AO QUE SAIU
-  //   Sem este corte, quem foi desativado continuava devendo o pacote do mês
-  //   inteiro: em set/2026 eram 7 alunos e 56 check-ins de meta que ninguém ia
-  //   fazer, e esta tela dizia −120 enquanto a aba Frequência (que só avalia
-  //   ativos) dizia −69. No mês da saída e depois, ele sai da meta — igual à
-  //   Frequência —; nos meses anteriores, continua no histórico.
-  //
-  //   `inativadoEm` é gravado pelo store desde set/2026. Fichas desativadas
-  //   antes disso não têm a data, e a última edição (`atualizadoEm`) é a
-  //   melhor pista que sobrou.
-  const saiuEm = (m) => String(m.inativadoEm || m.atualizadoEm || '').slice(0, 10);
-  const comPacote = matriculas.filter((m) =>
-    (m.vinculo || 'mensalista') === 'wellhub' && !m.experimental
-    && (m.ativo || (saiuEm(m) && saiuEm(m) > fim)));
-  const naGrade = comPacote.filter((m) => m.ativo);
+  // A MESMA POPULAÇÃO DO MÊS A MÊS
+  //   Quem vale no mês, com a grade que valia no mês, sai de
+  //   `fichasWellhubDoMes` — a mesma regra do `historico-wellhub.js`. Inativo
+  //   conta até o mês anterior ao da saída; no mês da saída sai da meta (os
+  //   check-ins dele viram extra, como antes).
+  const datasBase = datasPorMatricula || (() => {
+    const mapa = new Map();
+    for (const c of checkins) {
+      if (!c.matriculaId) continue;
+      if (!mapa.has(c.matriculaId)) mapa.set(c.matriculaId, []);
+      mapa.get(c.matriculaId).push(c.data);
+    }
+    return mapa;
+  })();
+  const ateGrade = hoje < fim ? (hoje < de ? de : hoje) : fim;
+  const fichasDoMes = fichasWellhubDoMes(matriculas, datasBase, { de, fim, ate: ateGrade });
+  const comPacote = fichasDoMes.filter((f) => !f.saiuNoMes).map((f) => f.copia);
+  // Check-in procura a ficha do jeito que ela era no mês; quem não vale no mês
+  // continua achável pela ficha de hoje (experimental, mensalista, saiu).
+  const porId = new Map(originais);
+  for (const f of fichasDoMes) porId.set(f.copia.id, f.copia);
+  // A agenda (ocupação) continua na ficha de hoje: só quem segue ativo.
+  const naGrade = comPacote.map((m) => originais.get(m.id)).filter((m) => m && m.ativo);
   const idsNaGrade = new Set(naGrade.map((m) => m.id));
   /* ------------------- contas compartilhadas ------------------------------ *
    * UMA ASSINATURA RENDE DOZE, SOME QUANTA GENTE TREINAR NELA
@@ -1057,7 +1129,10 @@ function panoramaDoMes({
   }
   for (const [id, datas] of mapaDatas) mapaDatas.set(id, [...datas].sort());
 
-  const divisao = dividirContas(matriculas, mapaDatas);
+  // Conta compartilhada repartida entre quem valia no mês, com a grade do mês —
+  // igual ao Mês a mês.
+  const divisao = dividirContas(fichasDoMes.map((f) => f.copia), mapaDatas);
+
   // `${titularId}|${data}` → de quem é aquele dia. Fora deste mapa, a data
   // passou do que a conta inteira rende e não é pacote de ninguém.
   const donoPorData = new Map();
@@ -1575,6 +1650,7 @@ module.exports = {
   avaliar, painel, devedores, aulasPrevistas, metaDoMes, devidoAteAgora, proximoMarco,
   inicioDoPacote, metaProporcional,
   diasRestantes, marcosDeProgressao, repartirConta, dividirContas, repartir, intercalar, panoramaDoMes,
+  fichasWellhubDoMes, entradaDe,
   hojeLocal, agoraEmMinutos, inicioDoMes, fimDoMes, chaveProduto,
   TOLERANCIA_MIN, SEMANAS_NO_MES, TETO_SEMANAL, TETO_MES,
 };

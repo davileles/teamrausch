@@ -110,6 +110,9 @@ function montarPainel(data) {
     matriculas: matriculas.listar(),
     excecoes: matriculas.excecoes({ de, ate }),
     checkins: checkins.listar({ de, ate, limite: 20000 }),
+    // Base inteira: a entrada do aluno é o primeiro check-in de sempre (mesma
+    // regra do Mês a mês).
+    datasPorMatricula: checkins.mapaPorMatricula(),
     mes: de.slice(0, 7),
     precos: config.ler().financeiro || {},
     produtos: checkins.produtoPorMatricula(),

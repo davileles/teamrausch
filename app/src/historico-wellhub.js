@@ -22,7 +22,7 @@
  * QUEM ENTRA EM CADA MÊS
  *   - só Wellhub, fora de quem ainda é experimental hoje;
  *   - a partir do mês em que entrou (`alunoDesde`, ou o primeiro
- *     check-in — ver `entradaDe`) — entrou no dia 20, a meta daquele mês é proporcional;
+ *     check-in — ver `frequencia.entradaDe`) — entrou no dia 20, a meta daquele mês é proporcional;
  *   - inativo entra até o mês em que foi inativado; o mês da saída aparece,
  *     mas não conta como "ficou devendo" (ele saiu no meio do caminho);
  *   - sem grade naquele mês: não há combinado para comparar, fica de fora.
@@ -45,22 +45,7 @@ function mesVizinho(mes, passo) {
   return d.toISOString().slice(0, 7);
 }
 
-/**
- * Primeiro dia em que a pessoa passou a ser aluna, quando a ficha não tem
- * `alunoDesde`: o primeiro check-in.
- *
- * NÃO É A DATA DA FICHA
- *   Boa parte das fichas nasceu na importação da planilha (24/08/2026), muitas
- *   de gente que só começou a vir em outubro ou novembro. Contar desde a ficha
- *   punha essas pessoas como "0 de 12" em setembro e outubro — devendo meses
- *   em que ainda não eram alunas. Sem check-in nenhum, aí sim vale a ficha:
- *   quem tem grade e nunca veio aparece (e é caso para a aba Retenção).
- */
-function entradaDe(m, datas) {
-  if (datas.length) return datas[0];
-  const ficha = String(m.criadoEm || '').slice(0, 10);
-  return /^\d{4}-\d{2}-\d{2}$/.test(ficha) ? ficha : null;
-}
+// `entradaDe` mora em `frequencia.js`, junto de `fichasWellhubDoMes`.
 
 /**
  * FALTAR UM CHECK-IN NÃO É "FICAR DEVENDO"
@@ -129,36 +114,13 @@ function montar({ meses = MESES_PADRAO, hoje } = {}) {
 
     // Cópia de cada ficha como ela era naquele mês. Quem não vale no mês fica
     // fora da lista — e, sem ele, também fora da divisão de conta, como seria.
+    // Mesma regra da aba Mês (`frequencia.fichasWellhubDoMes`): as duas telas
+    // contam a mesma população com a mesma grade.
     const doMes = [];
     const extras = new Map();
-    for (const m of wellhub) {
-      const datas = [...(mapaDatas.get(m.id) || [])].sort();
-      const desde = String(m.alunoDesde || '').slice(0, 10);
-      if (desde && desde > fim) continue;               // ainda era experimental
-
-      const entrada = desde || entradaDe(m, datas);
-      if (entrada && entrada > fim) continue;           // ainda não existia
-
-      const inativo = !m.ativo;
-      const inativadoEm = String(m.inativadoEm || '').slice(0, 10);
-      if (inativo) {
-        if (inativadoEm && inativadoEm < de) continue;
-        // Inativo sem data de saída: vale até o último mês em que treinou.
-        if (!inativadoEm && (!datas.length || datas[datas.length - 1] < de)) continue;
-      }
-
-      const gradeDoMes = grade.gradeVigente(m, ate);
-      if (!gradeDoMes.length) continue;                 // sem combinado no mês
-
-      const copia = { ...m, ativo: true, grade: gradeDoMes };
-      delete copia.trocaDeGrade;
-      // Entrou no meio do mês sem `alunoDesde`: a meta vira proporcional pela
-      // mesma regra do mês de entrada.
-      if (!desde && entrada && entrada > de && entrada <= fim) copia.alunoDesde = entrada;
-      doMes.push(copia);
-      extras.set(m.id, {
-        saiuNoMes: Boolean(inativo && inativadoEm && inativadoEm >= de && inativadoEm <= fim),
-      });
+    for (const f of frequencia.fichasWellhubDoMes(wellhub, mapaDatas, { de, fim, ate })) {
+      doMes.push(f.copia);
+      extras.set(f.copia.id, { saiuNoMes: f.saiuNoMes });
     }
     if (!doMes.length) continue;
 

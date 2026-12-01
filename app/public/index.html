@@ -4344,12 +4344,13 @@ async function carregarMes(){
         por dia, do jeito que o Wellhub paga. Não são pessoas: o estúdio tem
         <b>${p.alunosComPacote}</b> alunos com pacote. Dinheiro só depois do gráfico.</p>
 
-      <h4 class="grupo-mes">${noCorrente ? `Até hoje, dia ${Number(p.hoje.slice(8))}` : 'No mês'}
+      ${noCorrente ? `
+      <h4 class="grupo-mes">Até hoje, dia ${Number(p.hoje.slice(8))}
         <small>O ritmo: se o mês parasse agora, estaria adiantado ou atrasado?</small></h4>
       <p class="ajuda">A meta do dia é a do estúdio inteiro — o pacote de cada aluno
-        repartido pelos ${Number(p.ate.slice(8))} dias, somado com as frações e arredondado
-        uma vez só. Por aluno a régua arredonda para baixo (ninguém deve meio treino), então
-        a soma das metas individuais dá um pouco menos que este número.</p>
+        repartido pelos dias úteis do mês (sábado, domingo e feriado não contam), somado com
+        as frações e arredondado uma vez só. Por aluno a régua arredonda para baixo (ninguém
+        deve meio treino), então a soma das metas individuais dá um pouco menos que este número.</p>
       <div class="freq-cartoes">
         ${cartaoFreq(t.metaAteHoje, 'o pacote já pedia')}
         ${cartaoFreq(t.feito, 'feitos, do pacote', atraso > 0 ? 'atrasado' : 'em-dia')}
@@ -4363,7 +4364,20 @@ async function carregarMes(){
       <div class="freq-cartoes">
         ${cartaoFreq(p.metaMes, 'o pacote pede no mês')}
         ${cartaoFreq(faltam, 'ainda faltam', faltam ? '' : 'em-dia')}
-      </div>
+      </div>` : `
+      <h4 class="grupo-mes">Como o mês fechou
+        <small>O combinado do mês inteiro contra o que foi feito. Mesma conta do Mês a mês.</small></h4>
+      <p class="ajuda">Cada aluno com a grade que tinha naquele mês; quem entrou no meio do mês
+        tem meta proporcional. O que um aluno fez a mais não cobre a falta de outro.</p>
+      <div class="freq-cartoes">
+        ${cartaoFreq(p.metaMes, 'o pacote pedia')}
+        ${cartaoFreq(t.feito, 'feitos, do pacote', faltam ? 'atrasado' : 'em-dia')}
+        ${cartaoFreq(faltam ? `−${faltam}` : '0',
+          faltam ? 'ficaram faltando' : 'pacote cumprido',
+          faltam ? 'atrasado' : 'em-dia')}
+        ${cartaoFreq(p.metaMes ? Math.round(t.feito * 100 / p.metaMes) + '%' : '—',
+          'do pacote cumprido')}
+      </div>`}
 
       <h4 class="grupo-mes">A agenda do estúdio
         <small>Quanta gente você espera na porta — ocupação, não repasse.</small></h4>
