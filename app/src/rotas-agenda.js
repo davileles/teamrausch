@@ -789,6 +789,47 @@ rotas.post('/admin/app/teste', exigirLogin, exigirAdmin, async (req, res) => {
   res.json({ ok: r.enviados > 0, ...r });
 });
 
+/* ------------------------- vídeos do mural da TV ------------------------- */
+// Ver app/src/mural-videos.js. O arquivo sobe em pedaços (limite do Cloudflare).
+const muralVideos = require('./mural-videos');
+function invalidarMural() { try { require('./mural-tv').invalidar(); } catch (e) { /* mural é acessório */ } }
+function respostaDeErro(res, e) {
+  if (e.status === 409) return res.status(409).json({ erro: e.message, recebido: e.recebido });
+  if (e.status) return res.status(e.status).json({ erro: e.message });
+  console.error('[mural-videos]', e.message);
+  return res.status(500).json({ erro: 'Não consegui gravar o vídeo.' });
+}
+
+rotas.get('/admin/mural/videos', exigirLogin, exigirAdmin, (_req, res) => {
+  res.json({ videos: muralVideos.listar(), espacoUsado: muralVideos.espacoUsado(),
+    parteMax: muralVideos.PARTE_MAX, originalMax: muralVideos.ORIGINAL_MAX, segundosMax: muralVideos.SEGUNDOS_MAX });
+});
+
+rotas.post('/admin/mural/videos', exigirLogin, exigirAdmin, (req, res) => {
+  try { res.status(201).json(muralVideos.iniciar(req.body || {})); } catch (e) { respostaDeErro(res, e); }
+});
+
+rotas.post('/admin/mural/videos/:id/parte', exigirLogin, exigirAdmin,
+  express.raw({ type: 'application/octet-stream', limit: muralVideos.PARTE_MAX + 1024 }),
+  (req, res) => {
+    try { res.json(muralVideos.receberParte(req.params.id, req.get('X-Inicio'), req.body)); }
+    catch (e) { respostaDeErro(res, e); }
+  });
+
+rotas.post('/admin/mural/videos/:id/concluir', exigirLogin, exigirAdmin, (req, res) => {
+  try { res.json(muralVideos.concluir(req.params.id)); } catch (e) { respostaDeErro(res, e); }
+});
+
+rotas.patch('/admin/mural/videos/:id', exigirLogin, exigirAdmin, (req, res) => {
+  try { const v = muralVideos.editar(req.params.id, req.body || {}); invalidarMural(); res.json(v); }
+  catch (e) { respostaDeErro(res, e); }
+});
+
+rotas.delete('/admin/mural/videos/:id', exigirLogin, exigirAdmin, (req, res) => {
+  try { const r = muralVideos.remover(req.params.id); invalidarMural(); res.json(r); }
+  catch (e) { respostaDeErro(res, e); }
+});
+
 /* ------------------------------ perfil ----------------------------------- */
 
 /**
@@ -1672,6 +1713,11 @@ rotas.put('/admin/config', exigirLogin, exigirAdmin, (req, res) => {
       mu[k] = r;
     }
     if (mu.rankingPresenca !== undefined) mu.rankingPresenca = Number(mu.rankingPresenca) ? 1 : 0;
+    if (mu.videoACada !== undefined) {
+      const erroV = faixa(mu.videoACada, 1, 20, 'Vídeo a cada quantas telas');
+      if (erroV) return res.status(400).json({ erro: erroV });
+      mu.videoACada = Number(mu.videoACada);
+    }
     delete mu.rankingSexta;
     if (mu.horaMadrugadores !== undefined) {
       const h = String(mu.horaMadrugadores || '').trim();

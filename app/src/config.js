@@ -220,6 +220,7 @@ const PADRAO = {
     rankingPresenca: 1,         // presença em dia: 90%+ das aulas combinadas (0 desliga)
     rankingPalavra: 10,         // palavra cumprida: semanas seguidas sem faltar a aula marcada
     rankingNovatos: 5,          // chegou chegando: treinos desde a chegada, só entre quem chegou há até 60 dias
+    videoACada: 4,              // vídeos dos alunos (mural-videos.js): um a cada N telas da roda
     castAppId: '',
   },
   acesso: {

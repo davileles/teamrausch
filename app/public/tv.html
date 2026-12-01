@@ -161,6 +161,16 @@
   .aviso .texto{margin-top:1.8rem;font:500 3.2rem/1.32 'Work Sans',sans-serif;
     white-space:pre-line;overflow-wrap:anywhere}
 
+  /* ── vídeo dos alunos ───────────────────────────────────────────────── */
+  .slide.video .area{gap:4.5rem}
+  .slide.video video{display:block;max-width:100%;max-height:100%;width:auto;height:100%;
+    background:#000;border-radius:1rem;object-fit:contain}
+  .slide.video.deitado video{width:100%;height:auto}
+  .slide.video.deitado .area{flex-direction:column;gap:1.4rem}
+  .slide.video.deitado .lado .rotulo{margin-bottom:0}
+  .slide.video .lado{max-width:52rem}
+  .slide.video.deitado .lado{max-width:none;align-self:flex-start}
+
   /* ── sem nada para mostrar ──────────────────────────────────────────── */
   .vazio{align-items:center;text-align:center}
   .vazio img{height:15rem;width:auto;margin-bottom:2.8rem}
@@ -268,6 +278,7 @@
   var feed = { slides: [], segundosPorSlide: 12 };
   var paginas = [];
   var indice = -1, timer = null, atual = null;
+  var vez = 0;                      // gira entre os vídeos a cada passagem
 
   /* logo que não carrega não pode deixar o cabeçalho vazio */
   var logo = document.getElementById('logo');
@@ -365,6 +376,24 @@
       }
     });
     return saida.length ? saida : [{ tipo:'vazio' }];
+  }
+
+  /* Vídeos dos alunos: um lugar de vídeo a cada `videoACada` telas. Qual
+     vídeo entra é decidido na hora (mostrar), então cada volta da roda
+     passa por vídeos diferentes. */
+  function comVideos(lista){
+    var vids = arr(feed.videos).filter(function(v){ return v && v.url; });
+    if (!vids.length || feed.ativo === false) return lista;
+    var cada = Math.max(1, Math.min(20, Number(feed.videoACada) || 4));
+    var base = lista.filter(function(s){ return s.tipo !== 'vazio'; });
+    if (!base.length) base = lista.slice(0, 1);
+    var saida = [];
+    for (var i = 0; i < base.length; i++) {
+      saida.push(base[i]);
+      if ((i + 1) % cada === 0) saida.push({ tipo:'video' });
+    }
+    if (base.length < cada) saida.push({ tipo:'video' });
+    return saida;
   }
 
   function marcaPag(s){
@@ -515,6 +544,7 @@
     var lista = paginas.length ? paginas : [{ tipo:'vazio' }];
     indice = ((i % lista.length) + lista.length) % lista.length;
     var s = lista[indice];
+    if (s.tipo === 'video') return mostrarVideo();
     var ms = duracao(s);
 
     try {
@@ -529,8 +559,7 @@
 
       var antigos = palco.querySelectorAll('.slide:not(:last-child)');
       for (var k = 0; k < antigos.length; k++) {
-        (function(el){ el.classList.remove('ativo');
-          setTimeout(function(){ if (el.parentNode) el.remove(); }, 800); })(antigos[k]);
+        soltar(antigos[k]);
       }
 
       pontos.innerHTML = lista.length < 2 ? ''
@@ -550,8 +579,78 @@
     }
   }
 
+  /* Tira o slide antigo e, se for vídeo, solta o arquivo da memória
+     (o Chromecast antigo tem pouca RAM). */
+  function soltar(el){
+    el.classList.remove('ativo');
+    setTimeout(function(){
+      var v = el.querySelector && el.querySelector('video');
+      if (v) { try { v.pause(); v.removeAttribute('src'); v.load(); } catch (e) {} }
+      if (el.parentNode) el.remove();
+    }, 800);
+  }
+
+  function mostrarVideo(){
+    var vids = arr(feed.videos).filter(function(v){ return v && v.url; });
+    if (!vids.length) { clearTimeout(timer); timer = setTimeout(function(){ mostrar(indice + 1); }, 0); return; }
+    var info = vids[vez % vids.length]; vez++;
+    var seguiu = false;
+    function seguir(){
+      if (seguiu) return; seguiu = true;
+      clearTimeout(timer);
+      mostrar(indice + 1);
+    }
+    // Teto de segurança: vídeo que trava não pode prender a roda.
+    var seg = Math.min(100, (Number(info.duracao) || 60) + 8);
+    clearTimeout(timer);
+    timer = setTimeout(function(){ registrar('video-estourou-tempo', info.id); seguir(); }, seg * 1000);
+    try {
+      var deitado = Number(info.largura) > Number(info.altura);
+      var novo = document.createElement('section');
+      novo.className = 'slide video' + (deitado ? ' deitado' : '');
+      novo.innerHTML = '<div class="area"><video playsinline preload="auto"></video>'
+        + '<div class="lado"><div class="rotulo">Na Team Rausch</div>'
+        + (String(info.titulo || '').trim() ? '<div class="titulo' + (deitado ? ' menor' : '') + '">' + esc(info.titulo) + '</div>' : '')
+        + '</div></div>';
+      if (deitado) novo.querySelector('.area').insertBefore(novo.querySelector('.lado'), novo.querySelector('video'));
+      var v = novo.querySelector('video');
+      v.addEventListener('ended', seguir);
+      v.addEventListener('error', function(){ registrar('video-falhou', info.id); seguir(); });
+      v.addEventListener('loadedmetadata', function(){
+        if (isFinite(v.duration) && v.duration > 0) {
+          barra.style.transition = 'none'; barra.style.width = '0'; void barra.offsetWidth;
+          barra.style.transition = 'width ' + Math.round(v.duration * 1000) + 'ms linear'; barra.style.width = '100%';
+        }
+      });
+      v.src = info.url;
+      palco.appendChild(novo);
+      atual = novo;
+      void novo.offsetWidth;
+      novo.classList.add('ativo');
+      var antigos = palco.querySelectorAll('.slide:not(:last-child)');
+      for (var k = 0; k < antigos.length; k++) soltar(antigos[k]);
+      var lista = paginas;
+      pontos.innerHTML = lista.length < 2 ? ''
+        : (lista.length <= 12
+            ? lista.map(function(_, j){ return '<i' + (j === indice ? ' class="ativo"' : '') + '></i>'; }).join('')
+            : (indice + 1) + ' / ' + lista.length);
+      barra.style.transition = 'none'; barra.style.width = '0';
+      // Com som. Fora do Chromecast o navegador pode barrar autoplay com
+      // som: aí toca mudo em vez de pular.
+      var p = v.play();
+      if (p && p.catch) p.catch(function(){
+        registrar('video-sem-som', info.id);
+        v.muted = true;
+        var p2 = v.play(); if (p2 && p2.catch) p2.catch(function(){ seguir(); });
+      });
+    } catch (e) {
+      console.error('video', e, info);
+      seguir();
+    }
+  }
+
   function assinatura(f){
-    try { return JSON.stringify([f.ativo, f.segundosPorSlide, f.slides, f.estudio]); }
+    try { return JSON.stringify([f.ativo, f.segundosPorSlide, f.slides, f.estudio, f.videos, f.videoACada]); }
     catch (e) { return String(Math.random()); }
   }
 
@@ -565,7 +664,7 @@
     }
     var mudou = assinatura(novo) !== assinatura(feed);
     feed = novo;
-    paginas = paginar(feed.ativo === false ? [] : feed.slides);
+    paginas = comVideos(paginar(feed.ativo === false ? [] : feed.slides));
     if (mudou || indice < 0) mostrar(0);
   }
 

@@ -12,6 +12,7 @@
 const express = require('express');
 const config = require('./config');
 const mural = require('./mural-tv');
+const muralVideos = require('./mural-videos');
 
 const rotas = express.Router();
 
@@ -23,6 +24,17 @@ rotas.get('/feed', (_req, res) => {
     console.error('[mural-tv] feed falhou:', e.message);
     res.status(500).json({ erro: 'Não consegui montar o mural.' });
   }
+});
+
+/* Vídeos dos alunos. Abertos como o feed (a TV não tem login); o id é
+   aleatório e só existe para vídeo pronto. sendFile responde Range, que o
+   Chromecast usa para ir buscando o vídeo aos poucos. */
+rotas.get('/videos/:arq', (req, res) => {
+  const m = /^(VID-[a-f0-9]{24})\.(mp4|jpg)$/.exec(req.params.arq || '');
+  const arq = m && muralVideos.caminhoDe(m[1], m[2]);
+  if (!arq) return res.status(404).end();
+  res.set('Cache-Control', 'public, max-age=86400');
+  res.sendFile(arq);
 });
 
 /** Por que um ranking não apareceu — só contagens, sem nomes. */

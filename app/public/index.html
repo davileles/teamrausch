@@ -134,6 +134,18 @@
     font:400 14px Anton,sans-serif;letter-spacing:.08em;text-transform:uppercase;
     transition:border-color .15s,color .15s,background .15s}
   button.leve:hover{border-color:var(--vermelho);color:#fff;background:var(--vermelho)}
+  /* vídeos dos alunos no mural (Configurações → Mural da TV) */
+  .mv-item{display:flex;gap:12px;align-items:flex-start;padding:10px 0;border-top:1px solid var(--linha-3)}
+  .mv-item img,.mv-sem{width:72px;height:72px;object-fit:cover;border-radius:8px;background:#000;flex:none}
+  .mv-meio{flex:1;min-width:0}
+  .mv-meio .mv-tit{width:100%}
+  .mv-acoes{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center}
+  .mv-acoes .mv-ate{width:auto}
+  .mv-acoes a.leve{text-decoration:none;padding:6px 12px;border:1px solid var(--linha-3);border-radius:8px;color:var(--apagado);font-size:12px}
+  .mv-check{display:inline-flex;gap:6px;align-items:center;margin:8px 0;
+    font:400 14px/1.3 'Work Sans',sans-serif;text-transform:none;letter-spacing:0;color:inherit}
+  .mv-check input{width:auto;margin:0}
+  .mv-novo{margin-top:12px;padding-top:12px;border-top:1px solid var(--linha-3)}
   button:focus-visible{outline:2px solid var(--amarelo);outline-offset:2px}
 
   /* Fita de dias: escolhe o dia sem rolar a página */
@@ -5140,6 +5152,137 @@ function linhaAvisoTv(texto='', de='', ate=''){
     <button class="leve tv-remover" type="button" aria-label="Remover aviso da TV">Remover</button></div>`;
 }
 
+/* ------------------- vídeos dos alunos no mural da TV --------------------
+   Sobem em pedaços (o Cloudflare recusa corpo acima de 100 MB). Cada pedaço
+   diz em que byte começa; se a conexão cair, o servidor diz quanto já tem e
+   o envio continua dali. Depois o servidor converte para o Chromecast. */
+const MV_ESTADO = { recebendo:'Recebendo…', 'na-fila':'Na fila para converter…', convertendo:'Convertendo…', pronto:'Pronto', erro:'Erro' };
+let mvTimer = null, mvSubindo = false;
+// No app do celular (mobile/) a página roda em capacitor://localhost ou
+// https://localhost: chamadas e miniaturas vão para o servidor do estúdio.
+const MV_BASE = location.hostname === 'localhost' && !location.port ? 'https://app.teamrausch.com.br' : '';
+
+function mvTamanho(b){ return b >= 1048576 ? (b/1048576).toFixed(1).replace('.',',')+' MB' : Math.max(1,Math.round(b/1024))+' KB'; }
+function mvDuracao(s){ return s ? (s >= 60 ? Math.floor(s/60)+'min'+String(s%60).padStart(2,'0')+'s' : s+'s') : ''; }
+
+async function mvApi(caminho, opcoes={}){
+  const cab = opcoes.cru ? { 'Content-Type':'application/octet-stream', ...(opcoes.cab||{}) } : {'Content-Type':'application/json'};
+  const t = cofre.get(); if (t) cab.Authorization = 'Bearer '+t;
+  const r = await fetch(MV_BASE + '/agenda-api'+caminho, { method: opcoes.method || 'GET', headers: cab, body: opcoes.body });
+  const corpo = await r.json().catch(()=>({}));
+  if (r.status === 401 && eu){ sair(true); throw new Error('Sua sessão venceu. Entre de novo.'); }
+  if (!r.ok){ const e = new Error(corpo.erro || 'Não consegui completar a ação.'); e.status = r.status; e.corpo = corpo; throw e; }
+  return corpo;
+}
+
+function mvLinha(v){
+  const pronto = v.estado === 'pronto';
+  const situacao = pronto
+    ? (v.noAr ? '<b style="color:#3fb950">No ar</b>' : '<b style="color:var(--apagado)">Fora do ar</b>')
+      + (v.autorizou ? '' : ' · falta a autorização')
+      + (v.ate ? ' · até '+v.ate.split('-').reverse().join('/') : '')
+    : (v.estado === 'erro' ? '<b style="color:var(--vermelho)">'+esc(v.erro || 'Erro')+'</b>' : esc(MV_ESTADO[v.estado] || v.estado));
+  const info = [mvDuracao(v.duracao), v.largura ? v.largura+'×'+v.altura : '', v.bytes ? mvTamanho(v.bytes) : ''].filter(Boolean).join(' · ');
+  return `<div class="mv-item" data-id="${esc(v.id)}">
+    ${pronto ? `<img src="${MV_BASE}/tv-api/videos/${esc(v.id)}.jpg" alt="" loading="lazy">` : '<div class="mv-sem"></div>'}
+    <div class="mv-meio">
+      <input class="mv-tit" maxlength="80" value="${esc(v.titulo)}" placeholder="Sem título">
+      <p class="ajuda" style="margin:4px 0">${situacao}${info ? ' · '+esc(info) : ''}</p>
+      <div class="mv-acoes">
+        <label class="mv-check"><input type="checkbox" class="mv-ativo"${v.ativo?' checked':''}> Ligado</label>
+        <label class="mv-check"><input type="checkbox" class="mv-aut"${v.autorizou?' checked':''}> Autorizou</label>
+        <input type="date" class="mv-ate" value="${esc(v.ate||'')}" title="Sai do ar em">
+        ${pronto ? `<a class="leve mv-ver" href="${MV_BASE}/tv-api/videos/${esc(v.id)}.mp4" target="_blank" rel="noopener">Ver</a>` : ''}
+        <button class="leve mv-remover" type="button">Remover</button>
+      </div>
+    </div></div>`;
+}
+
+async function carregarVideosMural(){
+  const alvo = document.getElementById('mv-lista');
+  if (!alvo) return;
+  clearTimeout(mvTimer);
+  try{
+    const r = await mvApi('/admin/mural/videos');
+    if (!document.getElementById('mv-lista')) return;
+    alvo.innerHTML = (r.videos.length ? r.videos.map(mvLinha).join('') : '<p class="ajuda">Nenhum vídeo ainda.</p>')
+      + `<p class="ajuda">Espaço usado pelos vídeos: ${mvTamanho(r.espacoUsado || 0)}.</p>`;
+    if (r.videos.some(v=>['na-fila','convertendo'].includes(v.estado))) mvTimer = setTimeout(carregarVideosMural, 4000);
+  }catch(e){ alvo.innerHTML = '<p class="ajuda">Não consegui carregar os vídeos: '+esc(e.message)+'</p>'; }
+}
+
+async function subirVideoMural(){
+  if (mvSubindo) return;
+  const arq = document.getElementById('mv-arquivo').files[0];
+  const prog = document.getElementById('mv-progresso');
+  const botao = document.getElementById('mv-subir');
+  if (!arq) return avisar('Escolha o vídeo.', 'erro');
+  if (!arq.size) return avisar('Arquivo vazio.', 'erro');
+  if (!document.getElementById('mv-autorizou').checked &&
+      !confirm('A autorização do aluno não está marcada. O vídeo sobe, mas só vai para a TV depois de marcar. Continuar?')) return;
+  mvSubindo = true; botao.disabled = true;
+  try{
+    const ini = await mvApi('/admin/mural/videos', { method:'POST', body: JSON.stringify({
+      titulo: document.getElementById('mv-titulo').value,
+      ate: document.getElementById('mv-ate').value,
+      autorizou: document.getElementById('mv-autorizou').checked,
+      tamanho: arq.size, nome: arq.name,
+    }) });
+    const parte = ini.parteMax || 20*1024*1024;
+    let pos = 0, falhas = 0;
+    while (pos < arq.size){
+      prog.textContent = `Enviando… ${Math.floor(pos/arq.size*100)}% (${mvTamanho(pos)} de ${mvTamanho(arq.size)})`;
+      try{
+        const r = await mvApi(`/admin/mural/videos/${ini.id}/parte`, { method:'POST', cru:true,
+          cab:{ 'X-Inicio': String(pos) }, body: arq.slice(pos, pos + parte) });
+        pos = r.recebido; falhas = 0;
+      }catch(e){
+        if (e.status === 409 && e.corpo && Number.isFinite(e.corpo.recebido)) { pos = e.corpo.recebido; continue; }
+        if (e.status && e.status < 500 && e.status !== 408 && e.status !== 429) throw e;
+        if (++falhas > 4) throw new Error('A conexão caiu várias vezes. Tente de novo num Wi-Fi melhor.');
+        prog.textContent = 'Conexão instável, tentando de novo…';
+        await new Promise(r=>setTimeout(r, 2000 * falhas));
+      }
+    }
+    prog.textContent = 'Enviado. Convertendo para a TV…';
+    await mvApi(`/admin/mural/videos/${ini.id}/concluir`, { method:'POST', body:'{}' });
+    document.getElementById('mv-arquivo').value = '';
+    document.getElementById('mv-titulo').value = '';
+    document.getElementById('mv-ate').value = '';
+    document.getElementById('mv-autorizou').checked = false;
+    avisar('Vídeo enviado. Em instantes ele fica pronto.');
+    prog.textContent = '';
+    carregarVideosMural();
+  }catch(e){ prog.textContent = ''; avisar(e.message, 'erro'); }
+  finally{ mvSubindo = false; botao.disabled = false; }
+}
+
+function ligarVideosMural(){
+  const lista = document.getElementById('mv-lista');
+  if (!lista) return;
+  document.getElementById('mv-subir').addEventListener('click', subirVideoMural);
+  const salvar = async (item, campos)=>{
+    try{ await mvApi('/admin/mural/videos/'+item.dataset.id, { method:'PATCH', body: JSON.stringify(campos) });
+      carregarVideosMural(); }
+    catch(e){ avisar(e.message, 'erro'); }
+  };
+  lista.addEventListener('change', e=>{
+    const item = e.target.closest('.mv-item'); if (!item) return;
+    if (e.target.classList.contains('mv-ativo')) salvar(item, { ativo: e.target.checked });
+    else if (e.target.classList.contains('mv-aut')) salvar(item, { autorizou: e.target.checked });
+    else if (e.target.classList.contains('mv-ate')) salvar(item, { ate: e.target.value });
+    else if (e.target.classList.contains('mv-tit')) salvar(item, { titulo: e.target.value });
+  });
+  lista.addEventListener('click', async e=>{
+    const b = e.target.closest('.mv-remover'); if (!b) return;
+    const item = b.closest('.mv-item');
+    if (!confirm('Remover este vídeo? Ele sai da TV e o arquivo é apagado do servidor.')) return;
+    try{ await mvApi('/admin/mural/videos/'+item.dataset.id, { method:'DELETE' }); avisar('Vídeo removido.'); carregarVideosMural(); }
+    catch(err){ avisar(err.message, 'erro'); }
+  });
+  carregarVideosMural();
+}
+
 /* --------- grade de horários: gerador, cópia entre dias e contagem -------- */
 
 /**
@@ -6480,6 +6623,29 @@ async function carregarConfig(){
         <button class="leve" id="c-add-aviso-tv" type="button">+ Aviso na TV</button>
         <p class="ajuda">Datas em branco: começa já e fica até você apagar. Aviso vencido some
           sozinho da TV, mas continua aqui até você remover.</p></div>
+      <div class="campo"><label>Vídeos dos alunos</label>
+        <p class="ajuda">Vídeos curtos gravados no estúdio. Tocam com som, intercalados com as outras telas.
+          O servidor converte para o Chromecast (até 90 s; o que passar disso é cortado). Só vai para a TV
+          vídeo com a autorização do aluno marcada.</p>
+        <div class="dupla">
+          <div class="campo"><label for="c-mural-video-cada">Um vídeo a cada (telas)</label>
+            <input id="c-mural-video-cada" type="number" min="1" max="20" value="${Number(mur.videoACada ?? 4)}"></div>
+          <div></div>
+        </div>
+        <div id="mv-lista"><p class="ajuda">Carregando vídeos…</p></div>
+        <div class="mv-novo">
+          <div class="campo"><label for="mv-arquivo">Novo vídeo</label>
+            <input id="mv-arquivo" type="file" accept="video/*"></div>
+          <div class="dupla">
+            <div class="campo"><label for="mv-titulo">Título na TV (opcional)</label>
+              <input id="mv-titulo" maxlength="80" placeholder="Ex.: Mariana no levantamento terra"></div>
+            <div class="campo"><label for="mv-ate">Sai do ar em (opcional)</label>
+              <input id="mv-ate" type="date"></div>
+          </div>
+          <label class="mv-check"><input id="mv-autorizou" type="checkbox"> O aluno autorizou aparecer na TV</label>
+          <button class="leve" id="mv-subir" type="button">Subir vídeo</button>
+          <p class="ajuda" id="mv-progresso"></p>
+        </div></div>
       <div class="campo"><label for="c-mural-cast">ID do receptor Chromecast</label>
         <input id="c-mural-cast" maxlength="8" placeholder="A1B2C3D4" value="${esc(mur.castAppId||'')}"
           style="text-transform:uppercase">
@@ -7043,6 +7209,7 @@ async function carregarConfig(){
       }catch(e){ saida.textContent = 'Não consegui consultar: ' + (e.message || e); }
     });
 
+    ligarVideosMural();
     document.getElementById('c-add-aviso-tv').addEventListener('click', ()=>{
       document.getElementById('lista-avisos-tv')
         .insertAdjacentHTML('beforeend', linhaAvisoTv());
@@ -7266,6 +7433,7 @@ async function salvarConfig(){
       rankingPalavra: n('c-mural-rk-pal'),
       rankingNovatos: n('c-mural-rk-nov'),
       castAppId: v('c-mural-cast'),
+      videoACada: n('c-mural-video-cada'),
       avisos: [...document.querySelectorAll('#lista-avisos-tv .linha-tv')]
         .map(l=>({
           texto: l.querySelector('.tv-texto').value.trim(),

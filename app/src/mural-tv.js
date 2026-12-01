@@ -996,7 +996,15 @@ function montar() {
     ativo: m.ativo !== false,
     segundosPorSlide: Number.isFinite(segundos) && segundos >= 5 && segundos <= 120 ? segundos : 12,
     slides,
+    // Vídeos dos alunos: a TV intercala um a cada `videoACada` telas.
+    videos: videosNoAr(),
+    videoACada: Number.isInteger(Number(m.videoACada)) && m.videoACada >= 1 && m.videoACada <= 20 ? Number(m.videoACada) : 4,
   };
+}
+
+function videosNoAr() {
+  try { return require('./mural-videos').paraTv(); }
+  catch (e) { log('vídeos fora do feed:', e.message); return []; }
 }
 
 function feed() {
