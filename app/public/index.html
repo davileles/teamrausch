@@ -6624,14 +6624,9 @@ async function carregarConfig(){
         <p class="ajuda">Datas em branco: começa já e fica até você apagar. Aviso vencido some
           sozinho da TV, mas continua aqui até você remover.</p></div>
       <div class="campo"><label>Vídeos dos alunos</label>
-        <p class="ajuda">Vídeos curtos gravados no estúdio. Tocam com som, intercalados com as outras telas.
+        <p class="ajuda">Vídeos curtos gravados no estúdio. Tocam com som; cada vídeo aparece uma vez por rodada do mural.
           O servidor converte para o Chromecast (até 90 s; o que passar disso é cortado). Só vai para a TV
           vídeo com a autorização do aluno marcada.</p>
-        <div class="dupla">
-          <div class="campo"><label for="c-mural-video-cada">Um vídeo a cada (telas)</label>
-            <input id="c-mural-video-cada" type="number" min="1" max="20" value="${Number(mur.videoACada ?? 4)}"></div>
-          <div></div>
-        </div>
         <div id="mv-lista"><p class="ajuda">Carregando vídeos…</p></div>
         <div class="mv-novo">
           <div class="campo"><label for="mv-arquivo">Novo vídeo</label>
@@ -7433,7 +7428,6 @@ async function salvarConfig(){
       rankingPalavra: n('c-mural-rk-pal'),
       rankingNovatos: n('c-mural-rk-nov'),
       castAppId: v('c-mural-cast'),
-      videoACada: n('c-mural-video-cada'),
       avisos: [...document.querySelectorAll('#lista-avisos-tv .linha-tv')]
         .map(l=>({
           texto: l.querySelector('.tv-texto').value.trim(),

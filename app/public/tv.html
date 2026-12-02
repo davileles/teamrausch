@@ -405,21 +405,22 @@
     return saida.length ? saida : [{ tipo:'vazio' }];
   }
 
-  /* Vídeos dos alunos: um lugar de vídeo a cada `videoACada` telas. Qual
-     vídeo entra é decidido na hora (mostrar), então cada volta da roda
-     passa por vídeos diferentes. */
+  /* Vídeos dos alunos: cada vídeo aparece UMA vez por rodada da roda,
+     espalhados por igual entre as outras telas (decisão de 02/12/2026).
+     Há um lugar por vídeo e `mostrarVideo` gira em ordem (`vez`), então
+     com N vídeos cada um toca uma vez por volta. */
   function comVideos(lista){
     var vids = arr(feed.videos).filter(function(v){ return v && v.url; });
     if (!vids.length || feed.ativo === false) return lista;
-    var cada = Math.max(1, Math.min(20, Number(feed.videoACada) || 4));
     var base = lista.filter(function(s){ return s.tipo !== 'vazio'; });
     if (!base.length) base = lista.slice(0, 1);
-    var saida = [];
+    var n = vids.length, saida = [], pos = 1;
     for (var i = 0; i < base.length; i++) {
       saida.push(base[i]);
-      if ((i + 1) % cada === 0) saida.push({ tipo:'video' });
+      // depois da tela i entram os vídeos cujo ponto ideal (k·telas/n) já passou
+      while (pos <= n && Math.round(pos * base.length / n) <= i + 1) { saida.push({ tipo:'video' }); pos++; }
     }
-    if (base.length < cada) saida.push({ tipo:'video' });
+    while (pos <= n) { saida.push({ tipo:'video' }); pos++; }
     return saida;
   }
 
