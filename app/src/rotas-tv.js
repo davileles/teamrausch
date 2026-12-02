@@ -30,7 +30,7 @@ rotas.get('/feed', (_req, res) => {
    aleatório e só existe para vídeo pronto. sendFile responde Range, que o
    Chromecast usa para ir buscando o vídeo aos poucos. */
 rotas.get('/videos/:arq', (req, res) => {
-  const m = /^(VID-[a-f0-9]{24})\.(mp4|jpg)$/.exec(req.params.arq || '');
+  const m = /^(VID-[a-f0-9]{24})\.(mp4|jpg|foto\.jpg)$/.exec(req.params.arq || '');
   const arq = m && muralVideos.caminhoDe(m[1], m[2]);
   if (!arq) return res.status(404).end();
   res.set('Cache-Control', 'public, max-age=86400');

@@ -5182,7 +5182,8 @@ function mvLinha(v){
       + (v.autorizou ? '' : ' · falta a autorização')
       + (v.ate ? ' · até '+v.ate.split('-').reverse().join('/') : '')
     : (v.estado === 'erro' ? '<b style="color:var(--vermelho)">'+esc(v.erro || 'Erro')+'</b>' : esc(MV_ESTADO[v.estado] || v.estado));
-  const info = [mvDuracao(v.duracao), v.largura ? v.largura+'×'+v.altura : '', v.bytes ? mvTamanho(v.bytes) : ''].filter(Boolean).join(' · ');
+  const ehFoto = v.tipo === 'foto';
+  const info = [ehFoto ? 'Foto' : mvDuracao(v.duracao), v.largura ? v.largura+'×'+v.altura : '', v.bytes ? mvTamanho(v.bytes) : ''].filter(Boolean).join(' · ');
   return `<div class="mv-item" data-id="${esc(v.id)}">
     ${pronto ? `<img src="${MV_BASE}/tv-api/videos/${esc(v.id)}.jpg" alt="" loading="lazy">` : '<div class="mv-sem"></div>'}
     <div class="mv-meio">
@@ -5192,7 +5193,7 @@ function mvLinha(v){
         <label class="mv-check"><input type="checkbox" class="mv-ativo"${v.ativo?' checked':''}> Ligado</label>
         <label class="mv-check"><input type="checkbox" class="mv-aut"${v.autorizou?' checked':''}> Autorizou</label>
         <input type="date" class="mv-ate" value="${esc(v.ate||'')}" title="Sai do ar em">
-        ${pronto ? `<a class="leve mv-ver" href="${MV_BASE}/tv-api/videos/${esc(v.id)}.mp4" target="_blank" rel="noopener">Ver</a>` : ''}
+        ${pronto ? `<a class="leve mv-ver" href="${MV_BASE}/tv-api/videos/${esc(v.id)}.${ehFoto ? 'foto.jpg' : 'mp4'}" target="_blank" rel="noopener">Ver</a>` : ''}
         <button class="leve mv-remover" type="button">Remover</button>
       </div>
     </div></div>`;
@@ -5205,28 +5206,51 @@ async function carregarVideosMural(){
   try{
     const r = await mvApi('/admin/mural/videos');
     if (!document.getElementById('mv-lista')) return;
-    alvo.innerHTML = (r.videos.length ? r.videos.map(mvLinha).join('') : '<p class="ajuda">Nenhum vídeo ainda.</p>')
-      + `<p class="ajuda">Espaço usado pelos vídeos: ${mvTamanho(r.espacoUsado || 0)}.</p>`;
+    alvo.innerHTML = (r.videos.length ? r.videos.map(mvLinha).join('') : '<p class="ajuda">Nenhum vídeo ou foto ainda.</p>')
+      + `<p class="ajuda">Espaço usado: ${mvTamanho(r.espacoUsado || 0)}.</p>`;
     if (r.videos.some(v=>['na-fila','convertendo'].includes(v.estado))) mvTimer = setTimeout(carregarVideosMural, 4000);
-  }catch(e){ alvo.innerHTML = '<p class="ajuda">Não consegui carregar os vídeos: '+esc(e.message)+'</p>'; }
+  }catch(e){ alvo.innerHTML = '<p class="ajuda">Não consegui carregar os vídeos e fotos: '+esc(e.message)+'</p>'; }
+}
+
+/* Foto: reduz no próprio celular para JPEG de até 1920 px (sobe rápido e o
+   navegador já endireita a foto pela orientação da câmera). Se o navegador
+   não conseguir abrir a imagem, sobe o original e o servidor tenta. */
+function mvReduzirFoto(arq){
+  return new Promise(resolve=>{
+    const url = URL.createObjectURL(arq);
+    const img = new Image();
+    img.onload = ()=>{
+      try{
+        const k = Math.min(1, 1920 / Math.max(img.naturalWidth, img.naturalHeight));
+        const c = document.createElement('canvas');
+        c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        c.toBlob(b=>{ URL.revokeObjectURL(url); resolve(b && b.size ? b : arq); }, 'image/jpeg', 0.9);
+      }catch(_){ URL.revokeObjectURL(url); resolve(arq); }
+    };
+    img.onerror = ()=>{ URL.revokeObjectURL(url); resolve(arq); };
+    img.src = url;
+  });
 }
 
 async function subirVideoMural(){
   if (mvSubindo) return;
-  const arq = document.getElementById('mv-arquivo').files[0];
+  let arq = document.getElementById('mv-arquivo').files[0];
   const prog = document.getElementById('mv-progresso');
   const botao = document.getElementById('mv-subir');
-  if (!arq) return avisar('Escolha o vídeo.', 'erro');
+  if (!arq) return avisar('Escolha o vídeo ou a foto.', 'erro');
   if (!arq.size) return avisar('Arquivo vazio.', 'erro');
+  const ehFoto = /^image\//.test(arq.type) || /\.(jpe?g|png|heic|heif|webp)$/i.test(arq.name);
   if (!document.getElementById('mv-autorizou').checked &&
-      !confirm('A autorização do aluno não está marcada. O vídeo sobe, mas só vai para a TV depois de marcar. Continuar?')) return;
+      !confirm('A autorização do aluno não está marcada. O arquivo sobe, mas só vai para a TV depois de marcar. Continuar?')) return;
   mvSubindo = true; botao.disabled = true;
   try{
+    if (ehFoto){ prog.textContent = 'Preparando a foto…'; arq = await mvReduzirFoto(arq); }
     const ini = await mvApi('/admin/mural/videos', { method:'POST', body: JSON.stringify({
       titulo: document.getElementById('mv-titulo').value,
       ate: document.getElementById('mv-ate').value,
       autorizou: document.getElementById('mv-autorizou').checked,
-      tamanho: arq.size, nome: arq.name,
+      tamanho: arq.size, nome: document.getElementById('mv-arquivo').files[0].name, tipo: ehFoto ? 'foto' : 'video',
     }) });
     const parte = ini.parteMax || 20*1024*1024;
     let pos = 0, falhas = 0;
@@ -5250,7 +5274,7 @@ async function subirVideoMural(){
     document.getElementById('mv-titulo').value = '';
     document.getElementById('mv-ate').value = '';
     document.getElementById('mv-autorizou').checked = false;
-    avisar('Vídeo enviado. Em instantes ele fica pronto.');
+    avisar(ehFoto ? 'Foto enviada. Em instantes ela fica pronta.' : 'Vídeo enviado. Em instantes ele fica pronto.');
     prog.textContent = '';
     carregarVideosMural();
   }catch(e){ prog.textContent = ''; avisar(e.message, 'erro'); }
@@ -5276,8 +5300,8 @@ function ligarVideosMural(){
   lista.addEventListener('click', async e=>{
     const b = e.target.closest('.mv-remover'); if (!b) return;
     const item = b.closest('.mv-item');
-    if (!confirm('Remover este vídeo? Ele sai da TV e o arquivo é apagado do servidor.')) return;
-    try{ await mvApi('/admin/mural/videos/'+item.dataset.id, { method:'DELETE' }); avisar('Vídeo removido.'); carregarVideosMural(); }
+    if (!confirm('Remover este item? Ele sai da TV e o arquivo é apagado do servidor.')) return;
+    try{ await mvApi('/admin/mural/videos/'+item.dataset.id, { method:'DELETE' }); avisar('Removido.'); carregarVideosMural(); }
     catch(err){ avisar(err.message, 'erro'); }
   });
   carregarVideosMural();
@@ -6623,14 +6647,14 @@ async function carregarConfig(){
         <button class="leve" id="c-add-aviso-tv" type="button">+ Aviso na TV</button>
         <p class="ajuda">Datas em branco: começa já e fica até você apagar. Aviso vencido some
           sozinho da TV, mas continua aqui até você remover.</p></div>
-      <div class="campo"><label>Vídeos dos alunos</label>
-        <p class="ajuda">Vídeos curtos gravados no estúdio. Tocam com som; cada vídeo aparece uma vez por rodada do mural.
-          O servidor converte para o Chromecast (até 90 s; o que passar disso é cortado). Só vai para a TV
-          vídeo com a autorização do aluno marcada.</p>
+      <div class="campo"><label>Vídeos e fotos dos alunos</label>
+        <p class="ajuda">Vídeos curtos e fotos feitos no estúdio. Cada vídeo ou foto aparece uma vez por rodada do mural;
+          vídeo toca com som, foto fica o mesmo tempo de uma tela. O servidor converte para o Chromecast
+          (vídeo até 90 s; o que passar disso é cortado). Só vai para a TV o que tiver a autorização do aluno marcada.</p>
         <div id="mv-lista"><p class="ajuda">Carregando vídeos…</p></div>
         <div class="mv-novo">
-          <div class="campo"><label for="mv-arquivo">Novo vídeo</label>
-            <input id="mv-arquivo" type="file" accept="video/*"></div>
+          <div class="campo"><label for="mv-arquivo">Novo vídeo ou foto</label>
+            <input id="mv-arquivo" type="file" accept="video/*,image/*"></div>
           <div class="dupla">
             <div class="campo"><label for="mv-titulo">Título na TV (opcional)</label>
               <input id="mv-titulo" maxlength="80" placeholder="Ex.: Mariana no levantamento terra"></div>
@@ -6638,7 +6662,7 @@ async function carregarConfig(){
               <input id="mv-ate" type="date"></div>
           </div>
           <label class="mv-check"><input id="mv-autorizou" type="checkbox"> O aluno autorizou aparecer na TV</label>
-          <button class="leve" id="mv-subir" type="button">Subir vídeo</button>
+          <button class="leve" id="mv-subir" type="button">Subir</button>
           <p class="ajuda" id="mv-progresso"></p>
         </div></div>
       <div class="campo"><label for="c-mural-cast">ID do receptor Chromecast</label>

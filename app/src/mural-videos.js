@@ -22,10 +22,16 @@
  *   Volume (DATA_DIR/mural-videos): `videos.json` com a lista, `<id>.mp4` e
  *   `<id>.jpg`. Não vai para o backup do GitHub (repo e tamanho).
  *
+ * FOTOS (02/12/2026)
+ *   O mesmo envio aceita foto (`tipo: 'foto'`). O celular já reduz a foto
+ *   para JPEG antes de subir; o servidor normaliza com o ffmpeg para JPEG
+ *   que cabe em 1920x1080 (`<id>.foto.jpg`) e tira a miniatura. Na TV a
+ *   foto fica `segundosPorSlide` no ar.
+ *
  * QUANDO APARECE NA TV
- *   Só vídeo pronto, ligado, com a autorização do aluno marcada e dentro da
- *   data (`ate` em branco = sem fim). A TV intercala um vídeo a cada
- *   `mural.videoACada` telas (padrão 4), girando entre os vídeos.
+ *   Só item pronto, ligado, com a autorização do aluno marcada e dentro da
+ *   data (`ate` em branco = sem fim). Cada vídeo/foto aparece uma vez por
+ *   rodada do mural, espalhados entre as outras telas (tv.html).
  */
 
 const fs = require('fs');
@@ -37,6 +43,7 @@ const DIR = path.join(process.env.DATA_DIR || path.join(__dirname, '..', 'data')
 const INDICE = path.join(DIR, 'videos.json');
 const PARTE_MAX = 20 * 1024 * 1024;           // abaixo do limite do Cloudflare com folga
 const ORIGINAL_MAX = 1024 * 1024 * 1024;      // 1 GB de bruto
+const FOTO_MAX = 40 * 1024 * 1024;            // foto: 40 MB de bruto
 const SEGUNDOS_MAX = 90;                       // corta o que passar disso
 const MAX_VIDEOS = 60;
 const RE_ID = /^VID-[a-f0-9]{24}$/;
@@ -65,6 +72,7 @@ function arquivos(id) {
     bruto: path.join(DIR, `${id}.bruto`),
     mp4: path.join(DIR, `${id}.mp4`),
     jpg: path.join(DIR, `${id}.jpg`),
+    foto: path.join(DIR, `${id}.foto.jpg`),
   };
 }
 
@@ -80,7 +88,7 @@ const dataOk = (x) => (/^\d{4}-\d{2}-\d{2}$/.test(String(x || '')) ? String(x) :
 /** O que a tela do admin recebe. */
 function publico(v) {
   return {
-    id: v.id, titulo: v.titulo, autorizou: Boolean(v.autorizou), ativo: v.ativo !== false,
+    id: v.id, tipo: v.tipo === 'foto' ? 'foto' : 'video', titulo: v.titulo, autorizou: Boolean(v.autorizou), ativo: v.ativo !== false,
     ate: v.ate || '', estado: v.estado, erro: v.erro || null, criadoEm: v.criadoEm,
     duracao: v.duracao || null, largura: v.largura || null, altura: v.altura || null,
     bytes: v.bytes || null, recebido: v.recebido || 0, tamanhoOriginal: v.tamanhoOriginal || 0,
@@ -106,15 +114,18 @@ function espacoUsado() {
 
 /* ------------------------------- envio ---------------------------------- */
 
-function iniciar({ titulo, autorizou, ate, tamanho, nome }) {
+function iniciar({ titulo, autorizou, ate, tamanho, nome, tipo }) {
+  const foto = tipo === 'foto';
   const n = Number(tamanho);
   if (!Number.isFinite(n) || n <= 0) throw erro400('Arquivo vazio.');
+  if (foto && n > FOTO_MAX) throw erro400('Foto acima de 40 MB. Escolha outra.');
   if (n > ORIGINAL_MAX) throw erro400('Vídeo acima de 1 GB. Corte no celular antes de subir.');
   const lista = ler();
-  if (lista.length >= MAX_VIDEOS) throw erro400(`Já são ${MAX_VIDEOS} vídeos. Remova algum antes de subir outro.`);
+  if (lista.length >= MAX_VIDEOS) throw erro400(`Já são ${MAX_VIDEOS} vídeos e fotos. Remova algum antes de subir outro.`);
   const id = 'VID-' + crypto.randomBytes(12).toString('hex');
   const v = {
     id,
+    tipo: foto ? 'foto' : 'video',
     titulo: texto(titulo, 80),
     nomeOriginal: texto(nome, 120),
     autorizou: Boolean(autorizou),
@@ -129,7 +140,7 @@ function iniciar({ titulo, autorizou, ate, tamanho, nome }) {
   fs.writeFileSync(arquivos(id).bruto, Buffer.alloc(0));
   lista.unshift(v);
   gravar(lista);
-  log('novo envio', id, Math.round(n / 1048576) + ' MB');
+  log('novo envio', v.tipo, id, Math.round(n / 1048576) + ' MB');
   return { id, parteMax: PARTE_MAX };
 }
 
@@ -166,7 +177,7 @@ function concluir(id) {
   let atual = 0;
   try { atual = fs.statSync(arquivos(id).bruto).size; } catch (_) { /* tratado abaixo */ }
   if (atual !== v.tamanhoOriginal) {
-    throw erro400(`Faltam partes do vídeo (${atual} de ${v.tamanhoOriginal} bytes).`);
+    throw erro400(`Faltam partes do arquivo (${atual} de ${v.tamanhoOriginal} bytes).`);
   }
   v.estado = 'na-fila';
   gravar(lista);
@@ -222,7 +233,34 @@ function medir(log) {
   };
 }
 
+/** Foto: JPEG que cabe em 1920x1080 + miniatura. */
+async function converterFoto(id) {
+  const a = arquivos(id);
+  const tmp = a.foto + '.tmp.jpg';
+  atualizar(id, { estado: 'convertendo', erro: null });
+  log('convertendo foto', id);
+  const saida = await rodar([
+    '-hide_banner', '-y', '-i', a.bruto, '-frames:v', '1',
+    '-vf', "scale=w='min(1920,iw)':h='min(1080,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2",
+    '-q:v', '3', '-f', 'image2', tmp,
+  ], 2 * 60 * 1000);
+  fs.renameSync(tmp, a.foto);
+  await rodar(['-hide_banner', '-y', '-i', a.foto, '-frames:v', '1', '-vf', 'scale=480:-2', '-q:v', '4', a.jpg], 60 * 1000)
+    .catch((e) => log('miniatura falhou', id, e.message));
+  const m = medir(saida);
+  let bytes = null;
+  try { bytes = fs.statSync(a.foto).size; } catch (_) { /* conferido abaixo */ }
+  if (!bytes) throw new Error('A conversão não gerou arquivo.');
+  apagarSeExiste(a.bruto);
+  atualizar(id, { estado: 'pronto', bytes, largura: m.largura, altura: m.altura, duracao: null,
+    convertidoEm: new Date().toISOString() });
+  try { require('./mural-tv').invalidar(); } catch (_) { /* mural é acessório */ }
+  log('foto pronta', id, `${m.largura}x${m.altura}`, Math.round(bytes / 1024) + ' KB');
+}
+
 async function converter(id) {
+  const v0 = ler().find((x) => x.id === id);
+  if (v0 && v0.tipo === 'foto') return converterFoto(id);
   const a = arquivos(id);
   const tmp = a.mp4 + '.tmp.mp4';
   atualizar(id, { estado: 'convertendo', erro: null });
@@ -269,9 +307,12 @@ async function proximo() {
   } catch (e) {
     log('falhou', id, e.message);
     apagarSeExiste(arquivos(id).mp4 + '.tmp.mp4');
+    apagarSeExiste(arquivos(id).foto + '.tmp.jpg');
+    const ehFoto = (ler().find((x) => x.id === id) || {}).tipo === 'foto';
     const amigavel = /ENOENT/.test(e.message) && /spawn/.test(e.message)
       ? 'O conversor de vídeo (ffmpeg) não está instalado no servidor.'
-      : 'Não consegui converter este vídeo. Tente outro arquivo ou grave de novo.';
+      : (ehFoto ? 'Não consegui ler esta foto. Tente outra (JPEG ou PNG).'
+        : 'Não consegui converter este vídeo. Tente outro arquivo ou grave de novo.');
     atualizar(id, { estado: 'erro', erro: amigavel, erroTecnico: e.message.slice(0, 500) });
   } finally {
     convertendo = null;
@@ -301,7 +342,7 @@ function remover(id) {
   lista.splice(i, 1);
   gravar(lista);
   const a = arquivos(id);
-  for (const arq of [a.bruto, a.mp4, a.jpg, a.mp4 + '.tmp.mp4']) apagarSeExiste(arq);
+  for (const arq of [a.bruto, a.mp4, a.jpg, a.foto, a.mp4 + '.tmp.mp4', a.foto + '.tmp.jpg']) apagarSeExiste(arq);
   log('removido', id);
   return { ok: true };
 }
@@ -311,17 +352,19 @@ function caminhoDe(id, tipo) {
   if (!RE_ID.test(id)) return null;
   const v = ler().find((x) => x.id === id);
   if (!v || v.estado !== 'pronto') return null;
-  const arq = tipo === 'jpg' ? arquivos(id).jpg : arquivos(id).mp4;
+  const a = arquivos(id);
+  const arq = tipo === 'jpg' ? a.jpg : tipo === 'foto.jpg' ? a.foto : a.mp4;
   return fs.existsSync(arq) ? arq : null;
 }
 
-/** O que a TV recebe no feed: só vídeos no ar, sem dado pessoal além do título. */
+/** O que a TV recebe no feed: só vídeos/fotos no ar, sem dado pessoal além do título. */
 function paraTv() {
   const hoje = hojeLocal();
   return ler().filter((v) => noAr(v, hoje)).map((v) => ({
     id: v.id,
+    tipo: v.tipo === 'foto' ? 'foto' : 'video',
     titulo: v.titulo || '',
-    url: `/tv-api/videos/${v.id}.mp4`,
+    url: v.tipo === 'foto' ? `/tv-api/videos/${v.id}.foto.jpg` : `/tv-api/videos/${v.id}.mp4`,
     duracao: v.duracao || null,
     largura: v.largura || null,
     altura: v.altura || null,
@@ -353,11 +396,11 @@ function retomar() {
 }
 
 function erro400(msg) { const e = new Error(msg); e.status = 400; return e; }
-function erro404() { const e = new Error('Vídeo não encontrado.'); e.status = 404; return e; }
+function erro404() { const e = new Error('Vídeo ou foto não encontrado.'); e.status = 404; return e; }
 
 try { retomar(); } catch (e) { log('falha ao retomar:', e.message); }
 
 module.exports = {
-  PARTE_MAX, ORIGINAL_MAX, SEGUNDOS_MAX,
+  PARTE_MAX, ORIGINAL_MAX, FOTO_MAX, SEGUNDOS_MAX,
   listar, espacoUsado, iniciar, receberParte, concluir, editar, remover, caminhoDe, paraTv,
 };
