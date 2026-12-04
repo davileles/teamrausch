@@ -162,16 +162,24 @@
     white-space:pre-line;overflow-wrap:anywhere}
 
   /* ── vídeo dos alunos ───────────────────────────────────────────────── */
-  .slide.video .area{gap:4.5rem}
-  .slide.video video{display:block;max-width:100%;max-height:100%;width:auto;height:100%;
+  /* A mídia manda: usa a altura toda do palco (margem vertical menor que a
+     dos outros slides) e a frase fica só com o espaço que sobrar.
+     - padrão: mídia estreita (vertical, quadrada, 4:3) -> frase ao lado;
+     - .faixa: mídia larga (16:9...) -> frase numa linha só, embaixo.
+     Quem escolhe é `modoMidia()`, pela largura que a mídia ocupa. */
+  .slide.video{padding:.9rem var(--margem-x)}
+  .slide.video .area{gap:4rem}
+  .slide.video video{display:block;flex:none;max-width:100%;max-height:100%;width:auto;height:100%;
     background:#000;border-radius:1rem;object-fit:contain}
-  .slide.video.deitado video{width:100%;height:auto}
-  .slide.video img.midia{display:block;max-width:100%;max-height:100%;width:auto;height:100%;object-fit:contain;border-radius:18px}
-  .slide.video.deitado img.midia{width:100%;height:auto}
-  .slide.video.deitado .area{flex-direction:column;gap:1.4rem}
-  .slide.video.deitado .lado .rotulo{margin-bottom:0}
-  .slide.video .lado{max-width:52rem}
-  .slide.video.deitado .lado{max-width:none;align-self:flex-start}
+  .slide.video img.midia{display:block;flex:none;max-width:100%;max-height:100%;width:auto;height:100%;object-fit:contain;border-radius:18px}
+  .slide.video .lado{flex:0 1 auto;min-width:0;max-width:52rem}
+  .slide.video.faixa .area{flex-direction:column;gap:1.1rem}
+  .slide.video.faixa video,
+  .slide.video.faixa img.midia{flex:1 1 0;min-height:0;height:auto;width:auto;max-height:none}
+  .slide.video.faixa .lado{flex:none;max-width:100%;display:flex;align-items:center;gap:1.8rem}
+  .slide.video.faixa .lado .rotulo{margin:0;flex:none}
+  .slide.video.faixa .lado .titulo{font-size:2.6rem;line-height:1.15;min-width:0;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
   /* No Chromecast o vídeo é desenhado num plano de hardware ATRÁS da página
      (a página abre um "buraco" onde fica o <video>). Ancestral com transform
@@ -621,6 +629,31 @@
     }, 800);
   }
 
+  /* Onde vai a frase do vídeo/foto. Na TV o que falta é altura: a mídia
+     sempre usa a altura toda e a frase não disputa espaço com ela.
+     Mede quanto da largura útil a mídia ocupa nessa altura:
+       até 62% (vertical, quadrada, 4:3) -> frase ao lado;
+       acima disso (16:9 e mais largas)  -> faixa de uma linha embaixo.
+     Devolve as classes do slide e o HTML da frase. */
+  var MIDIA_LARGA = 0.62;
+  function modoMidia(info){
+    var rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 19.2;
+    var lc = palco.clientWidth - 2 * 5.5 * rem;      // --margem-x
+    var la = palco.clientHeight - 2 * 0.9 * rem;     // padding do .slide.video
+    var l = Number(info.largura) || 0, a = Number(info.altura) || 0;
+    var ocupa = (l > 0 && a > 0 && lc > 0 && la > 0) ? (l / a) * la / lc : 0;
+    var faixa = ocupa > MIDIA_LARGA;
+    var titulo = String(info.titulo || '').trim();
+    // ao lado de mídia que já toma metade da tela, título comprido vai menor
+    var menor = !faixa && ocupa > 0.5 && titulo.length > 24;
+    return {
+      classe: 'slide video' + (faixa ? ' faixa' : ''),
+      lado: '<div class="lado"><div class="rotulo">Na Team Rausch</div>'
+        + (titulo ? '<div class="titulo' + (menor ? ' menor' : '') + '">' + esc(titulo) + '</div>' : '')
+        + '</div>'
+    };
+  }
+
   function mostrarVideo(){
     var vids = arr(feed.videos).filter(function(v){ return v && v.url; });
     if (!vids.length) { clearTimeout(timer); timer = setTimeout(function(){ mostrar(indice + 1); }, 0); return; }
@@ -637,14 +670,10 @@
     clearTimeout(timer);
     timer = setTimeout(function(){ registrar('video-estourou-tempo', info.id); seguir(); }, seg * 1000);
     try {
-      var deitado = Number(info.largura) > Number(info.altura);
+      var modo = modoMidia(info);
       var novo = document.createElement('section');
-      novo.className = 'slide video' + (deitado ? ' deitado' : '');
-      novo.innerHTML = '<div class="area"><video playsinline preload="auto"></video>'
-        + '<div class="lado"><div class="rotulo">Na Team Rausch</div>'
-        + (String(info.titulo || '').trim() ? '<div class="titulo' + (deitado ? ' menor' : '') + '">' + esc(info.titulo) + '</div>' : '')
-        + '</div></div>';
-      if (deitado) novo.querySelector('.area').insertBefore(novo.querySelector('.lado'), novo.querySelector('video'));
+      novo.className = modo.classe;
+      novo.innerHTML = '<div class="area"><video playsinline preload="auto"></video>' + modo.lado + '</div>';
       var v = novo.querySelector('video');
       v.addEventListener('ended', seguir);
       v.addEventListener('playing', function(){
@@ -705,14 +734,10 @@
     clearTimeout(timer);
     timer = setTimeout(seguir, ms);
     try {
-      var deitado = Number(info.largura) > Number(info.altura);
+      var modo = modoMidia(info);
       var novo = document.createElement('section');
-      novo.className = 'slide video' + (deitado ? ' deitado' : '');
-      novo.innerHTML = '<div class="area"><img class="midia" alt="">'
-        + '<div class="lado"><div class="rotulo">Na Team Rausch</div>'
-        + (String(info.titulo || '').trim() ? '<div class="titulo' + (deitado ? ' menor' : '') + '">' + esc(info.titulo) + '</div>' : '')
-        + '</div></div>';
-      if (deitado) novo.querySelector('.area').insertBefore(novo.querySelector('.lado'), novo.querySelector('img'));
+      novo.className = modo.classe;
+      novo.innerHTML = '<div class="area"><img class="midia" alt="">' + modo.lado + '</div>';
       var img = novo.querySelector('img');
       img.onerror = function(){ registrar('foto-falhou', info.id); seguir(); };
       img.src = info.url;
