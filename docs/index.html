@@ -45,6 +45,22 @@ h1,h2,h3{font-family:'Anton',Impact,sans-serif;font-weight:400;text-transform:up
 .eyebrow{font-size:13px;font-weight:700;letter-spacing:.18em;text-transform:uppercase;color:#F5D90A;margin:0}
 .muted{color:#B4B8C0;line-height:1.6;margin:0}
 .card{background:#17191D;border:1px solid #2A2D33;padding:28px;box-sizing:border-box}
+.precos{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.precos th,.precos td{padding:14px 10px;text-align:center;border-bottom:1px solid #2A2D33;white-space:nowrap}
+.precos tbody tr:last-child th,.precos tbody tr:last-child td{border-bottom:0}
+.precos thead th{font-size:13px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:#B4B8C0}
+.precos th:first-child{text-align:left;padding-left:0}
+.precos tbody th{font-family:'Anton',Impact,sans-serif;font-weight:400;font-size:26px;color:#F5F5F3}
+.precos td{font-family:'Anton',Impact,sans-serif;font-size:28px;color:#F5D90A}
+.so-estreito{display:none}
+@media (max-width: 560px){
+  .precos th,.precos td{padding:12px 3px}
+  .precos thead th{font-size:11px;letter-spacing:.03em}
+  .precos tbody th{font-size:20px}
+  .precos td{font-size:18px}
+  .so-largo{display:none}
+  .so-estreito{display:inline}
+}
 :focus-visible{outline:3px solid #F5D90A;outline-offset:3px}
 @media (prefers-reduced-motion: reduce){html{scroll-behavior:auto}}
 .pagina{width:100%;overflow-x:hidden;overflow-x:clip}
@@ -229,11 +245,21 @@ h1,h2,h3{font-family:'Anton',Impact,sans-serif;font-weight:400;text-transform:up
 <h2 style="font-size: clamp(36px, 5vw, 60px); line-height: 1.02">Do seu jeito de treinar</h2>
 </div>
 <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 20px">
-<div class="card" style="display: flex; flex-direction: column; gap: 16px">
+<div class="card" style="grid-column: 1 / -1; display: flex; flex-direction: column; gap: 16px">
 <h3 style="font-size: 30px">Plano do estúdio</h3>
-<p class="muted">Mensal, trimestral, semestral ou anual, com 2 ou 3 treinos por semana em horário fixo.</p>
-<p style="margin: 0; font-family: 'Anton', Impact, sans-serif; font-size: 34px; color: #F5D90A">Valores no WhatsApp</p>
-<a class="btn" href="https://wa.me/5531995732699?text=Ol%C3%A1!%20Quero%20saber%20os%20valores%20dos%20planos%20do%20Team%20Rausch." target="_blank" rel="noopener" style="margin-top: auto">Quero começar</a>
+<p class="muted">Mensal, trimestral ou semestral, de 2 a 5 treinos por semana em horário fixo. Valores por mês.</p>
+<div style="overflow-x: auto">
+<table class="precos">
+<thead><tr><th scope="col"><span class="so-largo">Treinos por semana</span><span class="so-estreito">Semana</span></th><th scope="col">Mensal</th><th scope="col">Trimestral</th><th scope="col">Semestral</th></tr></thead>
+<tbody>
+<tr><th scope="row">2x</th><td>R$ 300</td><td>R$ 275</td><td>R$ 250</td></tr>
+<tr><th scope="row">3x</th><td>R$ 360</td><td>R$ 340</td><td>R$ 320</td></tr>
+<tr><th scope="row">4x</th><td>R$ 420</td><td>R$ 400</td><td>R$ 380</td></tr>
+<tr><th scope="row">5x</th><td>R$ 500</td><td>R$ 475</td><td>R$ 450</td></tr>
+</tbody>
+</table>
+</div>
+<a class="btn" href="https://wa.me/5531995732699?text=Ol%C3%A1!%20Quero%20come%C3%A7ar%20a%20treinar%20no%20Team%20Rausch." target="_blank" rel="noopener" style="align-self: flex-start">Quero começar</a>
 </div>
 <div class="card" style="display: flex; flex-direction: column; gap: 16px">
 <h3 style="font-size: 30px">Wellhub</h3>
