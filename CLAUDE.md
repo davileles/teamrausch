@@ -73,7 +73,7 @@ Presentes em painel-cdv, baileys-server, gestor-cdv, concierge, tudo-sobre-promo
 | `tica-site` | Site público de ofertas | GitHub Pages | `ticapromos.com.br` | estático |
 | `tsp-site` | Site público antigo (mesmo conteúdo) | GitHub Pages | `www.tudosobrepromos.com` (domínio não será renovado; vence out/2026) | estático |
 | `davileles-site` | Espelho "Promos do Davi" | GitHub Pages | `davileles.com` (guarda-chuva em aposentadoria) | estático |
-| `teamrausch` | Sistema do estúdio (Wellhub, agenda, totem, TV, mensagens) — `app/` + `whatsapp/` | Railway (2 serviços) | `app.teamrausch.com.br` (via Cloudflare) · `appteamrausch-production.up.railway.app` | CommonJS |
+| `teamrausch` | Sistema do estúdio (Wellhub, agenda, totem, TV, mensagens) — `app/` + `whatsapp/` | Railway (2 serviços) + GitHub Pages (landing) | `app.teamrausch.com.br` (via Cloudflare) · `appteamrausch-production.up.railway.app` · `teamrausch.com.br` (landing, GitHub Pages em `docs/`) | CommonJS |
 | `financas` | App de finanças da família + proxy de IA próprio | GitHub Pages + Railway (`proxy/`) | `davileles.github.io/financas` | ESM (proxy) |
 | `castanheiras` | Gestão de contas do condomínio Edifício Castanheiras | GitHub Pages + Railway (`api/`) | `davileles.github.io/castanheiras` · `castanheiras-production.up.railway.app` | CommonJS |
 | `castanheiras-dados` (**privado**) | `dados.json` + comprovantes do condomínio | — | — | JSON |
@@ -411,6 +411,7 @@ Cron do GitHub está degradado (atrasa 2–4 h): disparo real vem do Railway; cr
   - **Publicação nas lojas** (13/11/2026): política de privacidade em `app.teamrausch.com.br/privacidade.html` (`app/public/privacidade.html`; contato `contato@teamrausch.com.br`). **Conta de revisão** para a Apple/Google: env `REVISAO_TELEFONE` + `REVISAO_CODIGO` (≥ 6 dígitos) no serviço `app/` → `/agenda-api/auth/codigo` não manda WhatsApp para esse telefone, aceita mesmo sem cadastro e grava o código fixo; não pede grade (`precisaDeGrade` = false), então não entra em turma. Sem as env, desligada; tirar depois da aprovação (e bloquear/apagar o cadastro de acesso criado).
   - Barra de abas no app: ícones de traço próprios (máscara SVG no `nativo.css`), rótulo menor, aba ativa em vermelho.
 - Sem guardas de CI neste repo (`.github/` só tem os workflows do app).
+- **Landing page pública** (dez/2026, pasta `docs/`): site estático servido pelo GitHub Pages (branch main, pasta /docs) em `teamrausch.com.br` (`docs/CNAME`). HTML único sem JavaScript, fontes Anton/Work Sans e imagens locais (`docs/fonts`, `docs/img`), sem recurso externo. Commit em `docs/` não dispara deploy no Railway (os serviços só observam `/app/**` e `/whatsapp/**`). Contatos da página: WhatsApp (31) 99573-2699, Instagram @team.rausch; horário seg–sex 6h–13h e 16h–21h; aula experimental gratuita; Wellhub a partir do Silver; valores dos planos ainda não publicados ("Valores no WhatsApp").
 
 ### 4.11 `financas`
 - `index.html` (SPA, Pages) + `financas-dados.json` + `proxy/` (Express **ESM**, `financas-ai-proxy`, Railway Root `proxy`). Guardas presentes.
