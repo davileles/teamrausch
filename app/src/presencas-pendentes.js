@@ -246,4 +246,4 @@ function situacao() {
   };
 }
 
-module.exports = { rodar, agendar, situacao, horaDoToque };
+module.exports = { rodar, agendar, situacao, horaDoToque, localDoToque };

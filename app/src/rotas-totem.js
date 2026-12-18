@@ -40,6 +40,7 @@ const agenda = require('./agenda');
 const store = require('./agenda-store');
 const gatilhos = require('./gatilhos-mensagens');
 const matriculas = require('./matriculas-store');
+const { horaDoToque, localDoToque } = require('./presencas-pendentes');
 
 const rotas = express.Router();
 rotas.use(express.json());
@@ -418,6 +419,23 @@ rotas.post('/liberar', comFreio(8), (req, res) => {
  *   administradores para o tablet conferir sozinho seria entregar a senha da
  *   liberação a quem abrir o pacote.
  *
+ * CONFIRMAÇÃO DA FILA NÃO É RECUSADA POR HORÁRIO
+ *   O tablet já disse à pessoa "presença guardada"; recusar depois é tirar a
+ *   presença de quem estava no estúdio sem ela saber. Foi o que aconteceu de
+ *   09 a 18/12/2026: o tablet ficou offline mais tempo do que o pacote cobria,
+ *   guardou os toques sem conferir e o servidor recusou 52 deles como "Fora do
+ *   horário agendado". Agora, quando o toque não bate com a janela de um
+ *   horário da pessoa:
+ *     - se ela já tem qualquer presença naquele dia, o toque é o segundo de
+ *       quem achou que não tinha confirmado — volta `repetida`, sem gravar;
+ *     - senão, a presença entra na aula do estúdio em que o toque caiu
+ *       (`presencas-pendentes.horaDoToque`), com origem `admin` e
+ *       `liberadoPor: 'sistema'` — o mesmo tratamento das presenças lançadas
+ *       à mão daquela queda: conta no mural e nas conquistas, fica fora da
+ *       pontualidade e pode ser desfeita pela Lista do dia.
+ *   A liberação continua conferida: dígito que não é de professor é recusado.
+ *   O pacote cobre 14 dias e o item da fila vale 45, para que isso seja exceção.
+ *
  * NADA DISTO TOCA O WELLHUB
  *   Como as rotas de cima, isto só grava presença do totem. Check-in e
  *   cobrança do Wellhub seguem pelo portal, separados.
@@ -425,9 +443,9 @@ rotas.post('/liberar', comFreio(8), (req, res) => {
 
 const DIR_DADOS = process.env.DATA_DIR || path.join(__dirname, '..', 'data');
 const ARQ_SEGREDO = path.join(DIR_DADOS, 'totem-segredo.txt');
-const DIAS_NO_PACOTE = 7;
+const DIAS_NO_PACOTE = 14;
 const MAX_ITENS_FILA = 300;
-const IDADE_MAXIMA_ITEM_DIAS = 10;
+const IDADE_MAXIMA_ITEM_DIAS = 45;
 
 let segredoMemoria = null;
 
@@ -616,12 +634,36 @@ rotas.post('/sincronizar', comFreio(20), (req, res) => {
           const faltam = agenda.minutosAte(data, horaInformada, fuso) + atraso;
           if (faltam <= antes && faltam >= -depois) alvo = { hora: horaInformada, agendamentoId: null };
         }
-        if (!alvo) { resultados.push(recusa(item, 'Fora do horário agendado.', { nome: aluno.nome })); continue; }
-        registro = store.registrarPresenca({
-          telefone, nome: aluno.nome, data, hora: alvo.hora,
-          agendamentoId: alvo.agendamentoId || null,
-          origem: 'totem', criadoEm: new Date(em).toISOString(), offline: true,
-        });
+        if (!alvo) {
+          // Fora do horário agendado: o tablet já disse "presença guardada",
+          // então não se recusa (ver "CONFIRMAÇÃO DA FILA" no topo da seção).
+          const existente = store.presencasDaData(data)
+            .find((p) => mesmoTelefone(p.telefone, telefone));
+          if (existente) {
+            console.log(`[totem] fila offline: toque extra ignorado — ${aluno.nome || telefone}`
+              + ` já tinha presença em ${data}`);
+            resultados.push({ id: item.id, status: 'repetida', nome: aluno.nome || null, hora: existente.hora });
+            continue;
+          }
+          const local = localDoToque(em, fuso);
+          const grade = (agenda.listaDoDia(data).horarios || []).map((h) => h.hora);
+          const hora = horaDoToque(grade, local.minutos);
+          const meu = meus.find((h) => h.hora === hora);
+          registro = store.registrarPresenca({
+            telefone, nome: aluno.nome, data, hora,
+            agendamentoId: meu ? meu.agendamentoId : null,
+            origem: 'admin', liberadoPor: 'sistema',
+            criadoEm: new Date(em).toISOString(), offline: true,
+          });
+          console.log(`[totem] fila offline: presença SEM CONFERÊNCIA ${data} ${hora} — ${aluno.nome || telefone}`
+            + ` (toque ${local.hhmm}, fora do horário agendado)`);
+        } else {
+          registro = store.registrarPresenca({
+            telefone, nome: aluno.nome, data, hora: alvo.hora,
+            agendamentoId: alvo.agendamentoId || null,
+            origem: 'totem', criadoEm: new Date(em).toISOString(), offline: true,
+          });
+        }
       } else {
         if (liberacaoTravada(ip)) {
           resultados.push({ id: item.id, status: 'depois', motivo: 'Muitas liberações recusadas; tento mais tarde.' });

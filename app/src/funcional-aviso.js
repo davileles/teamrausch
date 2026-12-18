@@ -271,7 +271,11 @@ async function rodarAgora(opcoes = {}) {
     reais.map((f) => `${f.nome} (${f.motivo})`).join('; '));
   if (enviados) log(`${enviados} pedido(s) de Crosstraining enviado(s).`);
 
-  return { enviados, falhas: falhas.length, pendentes, detalheFalhas: falhas };
+  // `falhas` conta só envio que falhou de verdade. Check-in sem ficha ou ficha
+  // sem telefone fica esperando o vínculo, por desenho: vai em `semFicha`
+  // (os itens continuam em `detalheFalhas`), senão o log dos gatilhos acusava
+  // "3 falha(s)" a cada passada sem nada ter dado errado.
+  return { enviados, falhas: reais.length, semFicha: falhas.length - reais.length, pendentes, detalheFalhas: falhas };
 }
 
 /** Uma passada por vez: gatilho e varredura não podem ver o mesmo check-in juntos. */
