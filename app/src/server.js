@@ -365,10 +365,37 @@ app.all('/matriculas/grade/reduzir', (req, res) => {
   }
 });
 
+/* Passada automática de `teamrausch/wellhub-ids.json`: 60 s depois de subir e
+   a cada 60 min (agendada no app.listen). Quem edita o arquivo no repositório
+   não precisa de deploy nem de chamar o endpoint. Loga só quando aplica algo
+   (ou quando o próprio store loga recusas). `religarSempre` na primeira
+   passada: o boot de matriculas-store (aplica IDs) e o de checkins-store
+   (religa órfãos) são cadeias assíncronas independentes, sem ordem garantida
+   entre elas — um ID aplicado no boot pode ter chegado depois da varredura de
+   órfãos do boot. */
+async function reaplicarWellhubIds({ religarSempre = false } = {}) {
+  try {
+    const r = await matriculas.complementarWellhubIds({ silencioso: true });
+    if (r && r.aplicados && r.aplicados.length) {
+      const religados = checkinsStore.revincularOrfaos();
+      console.log('[wellhub-ids] ' + r.aplicados.length + ' ID(s) novo(s) aplicado(s), '
+        + religados.ligados + ' check-in(s) religado(s).');
+      require('./gatilhos-mensagens').aulaNova('wellhub');
+    } else if (religarSempre) {
+      const religados = checkinsStore.revincularOrfaos();
+      if (religados.ligados > 0) {
+        console.log('[wellhub-ids] ' + religados.ligados + ' check-in(s) órfão(s) religado(s) após o boot.');
+      }
+    }
+  } catch (e) {
+    console.error('[wellhub-ids] reaplicação falhou:', e.message);
+  }
+}
+
 /* Reaplica `teamrausch/wellhub-ids.json` (repo privado) nas fichas que ainda
    estão sem Wellhub ID. Nunca sobrescreve vínculo existente. Roda sozinho no
-   boot; isto é para rodar de novo depois de acrescentar IDs ao arquivo, sem
-   esperar deploy. Protegido por PANEL_TOKEN. */
+   boot e a cada 60 min (reaplicarWellhubIds); isto é para rodar na hora depois
+   de acrescentar IDs ao arquivo. Protegido por PANEL_TOKEN. */
 app.all('/matriculas/wellhub/aplicar', async (req, res) => {
   if (!tokenPainelConfere(req)) {
     return res.status(401).json({ ok: false, erro: 'Token inválido. Use ?token=SEU_PANEL_TOKEN' });
@@ -785,4 +812,7 @@ app.listen(PORTA, () => {
   boasVindasApp.iniciar(); // instruções do app para quem passa a ter grade fixa
   funcionalAviso.iniciar(); // pede Crosstraining a quem marca Funcional a partir da 2ª vez
   presencasPendentes.agendar(); // lança presenças pendentes da lista no repo de dados (totem offline)
+  // wellhub-ids.json do repo de dados: 60 s após subir e a cada 60 min
+  setTimeout(() => reaplicarWellhubIds({ religarSempre: true }), 60 * 1000).unref?.();
+  setInterval(() => reaplicarWellhubIds(), 60 * 60 * 1000).unref?.();
 });

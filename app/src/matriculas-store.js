@@ -177,13 +177,14 @@ async function complementarTelefones() {
  * SÓ PREENCHE O QUE ESTÁ VAZIO
  *   Ficha que já tem ID é pulada, e ID que já pertence a outra ficha também —
  *   um arquivo desatualizado não pode desfazer vínculo feito na tela. Rodar de
- *   novo é seguro; roda no boot e pelo endpoint `/matriculas/wellhub/aplicar`.
+ *   novo é seguro; roda no boot, a cada 60 min (server.js) e pelo endpoint
+ *   `/matriculas/wellhub/aplicar`.
  *
  * `nome` no arquivo é conferência, não busca: se não bater com a ficha, o
  * vínculo é recusado. O id é curto e um dígito trocado apontaria para o aluno
  * errado sem nenhum sinal.
  */
-async function complementarWellhubIds() {
+async function complementarWellhubIds({ silencioso = false } = {}) {
   if (!fonteWellhubIds.ligado) {
     return { ok: false, motivo: 'Defina GITHUB_TOKEN e GITHUB_REPO para ler o arquivo.' };
   }
@@ -220,9 +221,12 @@ async function complementarWellhubIds() {
     else r.recusados.push({ id: alvo, motivo: feito.motivo });
   }
 
-  console.log('[matriculas] wellhub ids:', JSON.stringify({
-    aplicados: r.aplicados.length, jaTinham: r.jaTinham.length, recusados: r.recusados.length,
-  }));
+  // Passada periódica (`silencioso`) só loga quando algo mudou ou foi recusado.
+  if (!silencioso || r.aplicados.length || r.recusados.length) {
+    console.log('[matriculas] wellhub ids:', JSON.stringify({
+      aplicados: r.aplicados.length, jaTinham: r.jaTinham.length, recusados: r.recusados.length,
+    }));
+  }
   for (const x of r.recusados) console.log(`[matriculas] wellhub id recusado — ${x.id}: ${x.motivo}`);
   return r;
 }
