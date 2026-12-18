@@ -23,6 +23,7 @@ const configApp = require('./config');
 const { lerCheckin } = require('./payload-map');
 const agendaStore = require('./agenda-store');
 const presencas = require('./presencas');
+const presencasPendentes = require('./presencas-pendentes');
 
 const app = express();
 const PORTA = process.env.PORT || 3000;
@@ -783,4 +784,5 @@ app.listen(PORTA, () => {
   boasVindasExperimental.iniciar(); // obrigado pela aula experimental, uma vez por aluno
   boasVindasApp.iniciar(); // instruções do app para quem passa a ter grade fixa
   funcionalAviso.iniciar(); // pede Crosstraining a quem marca Funcional a partir da 2ª vez
+  presencasPendentes.agendar(); // lança presenças pendentes da lista no repo de dados (totem offline)
 });
